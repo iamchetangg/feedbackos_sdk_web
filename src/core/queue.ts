@@ -75,8 +75,8 @@ export class SubmissionQueue {
 
   constructor(deps: QueueDeps) {
     this.d = {
-      now: Date.now,
-      random: Math.random,
+      now: () => Date.now(),
+      random: () => Math.random(),
       maxItems: DEFAULT_MAX_ITEMS,
       ttlMs: DEFAULT_TTL_MS,
       ...deps,
