@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FeedbackOS web SDK example</title>
+    <style>
+      body { font: 15px/1.5 system-ui, sans-serif; max-width: 640px; margin: 48px auto; padding: 0 16px; color: #18181b; }
+      code { background: #f4f4f5; padding: 2px 6px; border-radius: 6px; }
+      button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid #d4d4d8; background: #fff; cursor: pointer; }
+      pre { background: #f4f4f5; padding: 12px; border-radius: 8px; overflow: auto; font-size: 12px; }
+      .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+    </style>
+  </head>
+  <body>
+    <h1>FeedbackOS web SDK</h1>
+    <p>
+      Open this page as <code>example/index.html?key=fos_pk_…</code>. Add <code>&amp;api=https://…</code> to point at
+      a non-production API. Run <code>npm run build</code> first.
+    </p>
+
+    <div class="row">
+      <button id="bug">Report a bug</button>
+      <button id="idea">Request a feature</button>
+      <button id="identify">Identify as demo-user</button>
+      <button id="logout">Clear identity</button>
+      <button id="unread">Unread count</button>
+    </div>
+    <pre id="log"></pre>
+
+    <script>
+      // Fill in the script tag's data attributes from the query string before it runs.
+      const params = new URLSearchParams(location.search);
+      const s = document.createElement("script");
+      s.src = "../dist/feedbackos.iife.js";
+      s.dataset.key = params.get("key") || "";
+      if (params.get("api")) s.dataset.apiUrl = params.get("api");
+      s.dataset.debug = "true";
+      s.dataset.appVersion = "example";
+      document.head.append(s);
+
+      const log = (...a) => {
+        document.getElementById("log").textContent +=
+          a.map((x) => (typeof x === "string" ? x : JSON.stringify(x, null, 2))).join(" ") + "\n";
+      };
+
+      window.addEventListener("feedbackos:ready", ({ detail: FeedbackOS }) => {
+        if (!FeedbackOS.isInitialized) return log("No key: add ?key=fos_pk_… to the URL.");
+        log("Ready, device", FeedbackOS.getDeviceId());
+        FeedbackOS.on("submitted", (e) => log("submitted", e.item.id));
+        FeedbackOS.on("queued", (e) => log("queued", e.clientSubmissionId, e.error.code));
+        FeedbackOS.on("failed", (e) => log("failed", e.error.code));
+        const run = (p) => p.then((r) => log("ok", r ?? "")).catch((e) => log("error", e.code, e.message));
+        document.getElementById("bug").onclick = () => FeedbackOS.open({ type: "bug" });
+        document.getElementById("idea").onclick = () => FeedbackOS.open({ type: "feature" });
+        document.getElementById("identify").onclick = () => run(FeedbackOS.identify("demo-user"));
+        document.getElementById("logout").onclick = () => run(FeedbackOS.clearIdentity());
+        document.getElementById("unread").onclick = () => run(FeedbackOS.getUnreadCount());
+      });
+    </script>
+  </body>
+</html>
