@@ -1,0 +1,123 @@
+// Wire types for the /v1/sdk API (backend: src/contracts/sdk.ts).
+
+export type FeedbackType = "bug" | "feature";
+export type ItemStatus = "open" | "planned" | "in_progress" | "shipped" | "closed";
+
+export interface SdkConfig {
+  app_id: string;
+  config_version: number;
+  enabled: boolean;
+  /** True on the free plan: show "Powered by FeedbackOS". */
+  branding: boolean;
+  board: { enabled: boolean };
+  roadmap: { enabled: boolean };
+  realtime?: { enabled: boolean };
+  categories: string[];
+  statuses: ItemStatus[];
+  limits: {
+    max_screenshots: number;
+    max_screenshot_bytes: number;
+    screenshot_types: string[];
+  };
+}
+
+export interface PingResponse {
+  ok: true;
+  app_id: string;
+}
+
+export interface UploadReservation {
+  upload_id: string;
+  method: "PUT";
+  url: string;
+  headers: Record<string, string>;
+  expires_at: string;
+}
+
+export interface DeviceInfo {
+  os_version: string;
+  app_version: string;
+  build?: string;
+  device_model: string;
+  locale?: string;
+}
+
+export interface SubmitFeedbackBody {
+  client_submission_id: string;
+  type: FeedbackType;
+  title: string;
+  description: string;
+  category?: string;
+  platform?: string;
+  device: DeviceInfo;
+  screenshot_upload_ids: string[];
+}
+
+export interface SubmittedItem {
+  id: string;
+  type: FeedbackType;
+  title: string;
+  description: string;
+  category: string | null;
+  platform?: string | null;
+  status: ItemStatus;
+  is_public: boolean;
+  created_at: string;
+}
+
+export interface BoardItem {
+  id: string;
+  title: string;
+  description: string;
+  category: string | null;
+  status: ItemStatus;
+  vote_count: number;
+  has_voted: boolean;
+  is_mine: boolean;
+  created_at: string;
+}
+
+export interface BoardPage {
+  data: BoardItem[];
+  next_cursor: string | null;
+}
+
+export interface Roadmap {
+  planned: BoardItem[];
+  in_progress: BoardItem[];
+  shipped: BoardItem[];
+}
+
+export interface VoteResult {
+  vote_count: number;
+  has_voted: boolean;
+}
+
+export interface MyItem {
+  id: string;
+  type: FeedbackType;
+  title: string;
+  status: ItemStatus;
+  has_unread: boolean;
+  last_activity_at: string;
+  created_at: string;
+}
+
+export interface ThreadReply {
+  id: string;
+  author: "developer" | "me";
+  body: string;
+  created_at: string;
+}
+
+export interface ThreadEvent {
+  kind: "status_changed";
+  to_status: ItemStatus | null;
+  created_at: string;
+}
+
+export interface Thread extends MyItem {
+  description: string;
+  replies: ThreadReply[];
+  events: ThreadEvent[];
+}
