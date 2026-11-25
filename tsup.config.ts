@@ -16,7 +16,6 @@ export default defineConfig([
   {
     entry: { feedbackos: "src/script-tag.ts" },
     format: ["iife"],
-    globalName: "FeedbackOS",
     outExtension: () => ({ js: ".iife.js" }),
     minify: true,
     sourcemap: true,
