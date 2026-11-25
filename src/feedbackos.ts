@@ -1,9 +1,37 @@
 import { FeedbackOSClient, type ClientEvents, type ClientOptions, type SubmitFeedbackInput } from "./client";
 import { FeedbackOSError } from "./core/errors";
+import type { FeedbackType } from "./core/types";
+import { FeedbackWidget, type WidgetOptions } from "./widget/widget";
 
-export type InitOptions = ClientOptions;
+export interface InitOptions extends ClientOptions {
+  /**
+   * Drop-in widget options. Pass `false` to skip mounting the launcher; `FeedbackOS.open()`
+   * still works and opens the form without a launcher.
+   */
+  widget?: WidgetOptions | false;
+}
 
 let client: FeedbackOSClient | null = null;
+let widget: FeedbackWidget | null = null;
+let widgetOptions: WidgetOptions | false | undefined;
+
+const hasDom = () => typeof window !== "undefined" && typeof document !== "undefined";
+
+function whenDomReady(fn: () => void) {
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", fn, { once: true });
+  else fn();
+}
+
+function ensureWidget(): FeedbackWidget | null {
+  if (!hasDom()) return null;
+  if (!widget) {
+    const c = requireClient();
+    const opts = widgetOptions === false ? { launcher: false } : (widgetOptions ?? {});
+    widget = new FeedbackWidget(c, opts);
+    void widget.mount();
+  }
+  return widget;
+}
 
 function requireClient(): FeedbackOSClient {
   if (!client) {
@@ -28,9 +56,12 @@ export const FeedbackOS = {
         code: "already_initialized",
       });
     }
-    client = new FeedbackOSClient(options);
+    const { widget: wOpts, ...clientOptions } = options;
+    client = new FeedbackOSClient(clientOptions);
+    widgetOptions = wOpts;
     client.start();
     client.getConfig().catch((err) => client?.log("config fetch failed", err));
+    if (hasDom() && wOpts !== false) whenDomReady(() => client && ensureWidget());
     return client;
   },
 
@@ -50,6 +81,9 @@ export const FeedbackOS = {
    */
   reset(opts: { clearData?: boolean } = {}): void {
     if (!client) return;
+    widget?.destroy();
+    widget = null;
+    widgetOptions = undefined;
     if (opts.clearData) client.clearLocalData();
     client.dispose();
     client = null;
@@ -75,6 +109,21 @@ export const FeedbackOS = {
   getThread: (itemId: string) => requireClient().getThread(itemId),
   sendReply: (itemId: string, body: string) => requireClient().sendReply(itemId, body),
   markThreadRead: (itemId: string) => requireClient().markThreadRead(itemId),
+
+  /** Opens the feedback form, optionally preselecting the type. */
+  open(opts: { type?: FeedbackType } = {}): void {
+    ensureWidget()?.open(opts);
+  },
+
+  /** Closes the feedback form. */
+  close(): void {
+    widget?.close();
+  },
+
+  /** True while the feedback form is open. */
+  get isOpen(): boolean {
+    return widget?.opened ?? false;
+  },
 
   /** Subscribes to SDK events. Returns an unsubscribe function. */
   on<K extends keyof ClientEvents>(event: K, listener: (payload: ClientEvents[K]) => void): () => void {

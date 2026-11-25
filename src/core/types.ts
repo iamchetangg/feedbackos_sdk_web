@@ -7,7 +7,7 @@ export interface SdkConfig {
   app_id: string;
   config_version: number;
   enabled: boolean;
-  /** True on the free plan: show "Powered by FeedbackOS". */
+  /** True on the free plan. Informational: the SDK shows no branding. */
   branding: boolean;
   board: { enabled: boolean };
   roadmap: { enabled: boolean };
