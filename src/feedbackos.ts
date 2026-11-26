@@ -105,6 +105,14 @@ export const FeedbackOS = {
   unvote: (itemId: string) => requireClient().unvote(itemId),
 
   getUnreadCount: () => requireClient().getUnreadCount(),
+  /** Last known unread count (no network), or null before the first fetch. */
+  get unreadCount(): number | null {
+    return client?.unreadCount ?? null;
+  },
+  /** True while live notifications are connected. */
+  get isLiveConnected(): boolean {
+    return client?.isLiveConnected ?? false;
+  },
   getMyItems: () => requireClient().getMyItems(),
   getThread: (itemId: string) => requireClient().getThread(itemId),
   sendReply: (itemId: string, body: string) => requireClient().sendReply(itemId, body),

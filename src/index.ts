@@ -23,5 +23,6 @@ export {
   isRetryable,
 } from "./core/errors";
 export { FeedbackWidget, type WidgetOptions } from "./widget/widget";
+export type { ReplyReceivedEvent, StatusChangedEvent } from "./core/realtime";
 export type { KeyValueStore } from "./core/storage";
 export type * from "./core/types";

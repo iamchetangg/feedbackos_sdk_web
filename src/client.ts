@@ -4,6 +4,13 @@ import { FeedbackOSError, ValidationError } from "./core/errors";
 import { HttpClient } from "./core/http";
 import { IdentityStore, uuidv4 } from "./core/identity";
 import { SubmissionQueue } from "./core/queue";
+import {
+  RealtimeClient,
+  streamUrl,
+  type ReplyReceivedEvent,
+  type StatusChangedEvent,
+  type WebSocketFactory,
+} from "./core/realtime";
 import { BrowserStore, type KeyValueStore } from "./core/storage";
 import type {
   BoardPage,
@@ -56,6 +63,13 @@ export interface ClientOptions {
   fetch?: typeof fetch;
   /** Advanced: custom image compressor. */
   compressImage?: Compressor;
+  /**
+   * Live replies and status changes over a WebSocket (default true). Only connects
+   * when the app has live notifications enabled in FeedbackOS.
+   */
+  liveNotifications?: boolean;
+  /** Advanced: custom WebSocket factory. */
+  createWebSocket?: WebSocketFactory;
 }
 
 export interface SubmitFeedbackInput {
@@ -80,6 +94,14 @@ export interface ClientEvents extends Record<string, unknown> {
   failed: { clientSubmissionId: string; error: FeedbackOSError };
   open: { type?: FeedbackType };
   close: Record<string, never>;
+  /** Live: your team replied to one of this user's requests. */
+  reply: ReplyReceivedEvent;
+  /** Live: the status of one of this user's requests changed. */
+  statusChanged: StatusChangedEvent;
+  /** The number of this user's threads with unread replies changed. */
+  unreadCount: { count: number };
+  /** The live connection opened or closed. */
+  connection: { connected: boolean };
 }
 
 /**
@@ -98,6 +120,10 @@ export class FeedbackOSClient {
   private configPromise: Promise<SdkConfig> | null = null;
   private config: SdkConfig | null = null;
   private teardown: Array<() => void> = [];
+  private realtime: RealtimeClient | null = null;
+  private isDisposed = false;
+  private unread: number | null = null;
+  private unreadTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(options: ClientOptions) {
     const key = options.publishableKey?.trim();
@@ -134,9 +160,10 @@ export class FeedbackOSClient {
     });
   }
 
-  /** Starts background retries of queued submissions. Called by `FeedbackOS.init`. */
+  /** Starts background retries and live notifications. Called by `FeedbackOS.init`. */
   start(): void {
     this.flushQueue();
+    void this.startRealtime();
     if (this.options.autoFlush === false || typeof window === "undefined") return;
     const flush = () => this.flushQueue();
     const onVisible = () => {
@@ -154,8 +181,79 @@ export class FeedbackOSClient {
 
   /** Stops background work and removes listeners. */
   dispose(): void {
+    this.isDisposed = true;
     for (const fn of this.teardown.splice(0)) fn();
+    this.realtime?.stop();
+    this.realtime = null;
+    clearTimeout(this.unreadTimer);
     this.events.clear();
+  }
+
+  // ── Live notifications ──────────────────────────────────────────────────
+
+  /** True while the live WebSocket is open. */
+  get isLiveConnected(): boolean {
+    return this.realtime?.connected ?? false;
+  }
+
+  /** Last known unread thread count, or null before it has been fetched. */
+  get unreadCount(): number | null {
+    return this.unread;
+  }
+
+  private async startRealtime(): Promise<void> {
+    if (this.options.liveNotifications === false || this.realtime) return;
+    const factory = this.options.createWebSocket ?? (typeof WebSocket === "function" ? undefined : null);
+    if (factory === null) return; // no WebSocket (SSR / old runtime)
+    let config: SdkConfig;
+    try {
+      config = await this.getConfig();
+    } catch {
+      return; // offline: the next init() or page load tries again
+    }
+    if (!config.realtime?.enabled || this.realtime || this.isDisposed) return;
+    this.realtime = new RealtimeClient({
+      url: () => streamUrl(this.http.apiUrl, this.publishableKey, this.identity.getDeviceId()),
+      createSocket: factory,
+      log: (...a) => this.log(...a),
+      onOpen: () => void this.refreshUnread(),
+      onConnectionChange: (connected) => this.events.emit("connection", { connected }),
+      onEvent: (e) => {
+        if (e.type === "reply") {
+          const { type: _t, ...payload } = e;
+          this.events.emit("reply", payload);
+        } else {
+          const { type: _t, ...payload } = e;
+          this.events.emit("statusChanged", payload);
+        }
+        this.scheduleUnreadRefresh();
+      },
+    });
+    this.realtime.start();
+  }
+
+  /** Fetches the unread count and emits `unreadCount` if it changed. */
+  async refreshUnread(): Promise<number | null> {
+    try {
+      return await this.getUnreadCount();
+    } catch (err) {
+      this.log("unread refresh failed", err);
+      return this.unread;
+    }
+  }
+
+  private setUnread(count: number): number {
+    if (this.unread !== count) {
+      this.unread = count;
+      this.events.emit("unreadCount", { count });
+    }
+    return count;
+  }
+
+  // The server counts unread threads, so re-fetch instead of adding 1 per event.
+  private scheduleUnreadRefresh(): void {
+    clearTimeout(this.unreadTimer);
+    this.unreadTimer = setTimeout(() => void this.refreshUnread(), 300);
   }
 
   // ── Identity ────────────────────────────────────────────────────────────
@@ -187,6 +285,8 @@ export class FeedbackOSClient {
     this.identity.setExternalUserId(id);
     this.store.set(IDENTIFIED_KEY, id);
     this.flushQueue();
+    this.realtime?.restart();
+    void this.refreshUnread();
   }
 
   /** Unlinks the user (call on logout). */
@@ -196,6 +296,8 @@ export class FeedbackOSClient {
     this.identity.setExternalUserId(null);
     this.store.remove(IDENTIFIED_KEY);
     this.flushQueue();
+    this.realtime?.restart();
+    void this.refreshUnread();
   }
 
   /** Erases this end user's data on the server and forgets the local identity. */
@@ -204,6 +306,8 @@ export class FeedbackOSClient {
     this.queue.clear();
     this.identity.clear();
     this.store.remove(IDENTIFIED_KEY);
+    this.setUnread(0);
+    this.realtime?.restart(); // reconnects with the new device id
   }
 
   // ── Config ──────────────────────────────────────────────────────────────
@@ -328,8 +432,9 @@ export class FeedbackOSClient {
 
   // ── My requests (threads) ───────────────────────────────────────────────
 
+  /** Number of this user's threads with unread replies. Also emits `unreadCount` when it changes. */
   async getUnreadCount(): Promise<number> {
-    return (await this.http.get<{ count: number }>("/me/unread")).count;
+    return this.setUnread((await this.http.get<{ count: number }>("/me/unread")).count);
   }
 
   async getMyItems(): Promise<MyItem[]> {
@@ -348,8 +453,9 @@ export class FeedbackOSClient {
     return this.http.post<ThreadReply>(`/me/items/${encodeURIComponent(itemId)}/replies`, { body: text });
   }
 
-  markThreadRead(itemId: string): Promise<void> {
-    return this.http.post<void>(`/me/items/${encodeURIComponent(itemId)}/read`);
+  async markThreadRead(itemId: string): Promise<void> {
+    await this.http.post<void>(`/me/items/${encodeURIComponent(itemId)}/read`);
+    void this.refreshUnread();
   }
 
   // ── Internals ───────────────────────────────────────────────────────────
