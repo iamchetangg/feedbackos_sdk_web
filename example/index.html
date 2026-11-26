@@ -50,6 +50,10 @@
         FeedbackOS.on("submitted", (e) => log("submitted", e.item.id));
         FeedbackOS.on("queued", (e) => log("queued", e.clientSubmissionId, e.error.code));
         FeedbackOS.on("failed", (e) => log("failed", e.error.code));
+        FeedbackOS.on("connection", (e) => log("live", e.connected ? "connected" : "disconnected"));
+        FeedbackOS.on("reply", (e) => log("reply on", e.itemId, e.preview));
+        FeedbackOS.on("statusChanged", (e) => log("status", e.itemId, e.fromStatus, "→", e.toStatus));
+        FeedbackOS.on("unreadCount", (e) => log("unread", e.count));
         const run = (p) => p.then((r) => log("ok", r ?? "")).catch((e) => log("error", e.code, e.message));
         document.getElementById("bug").onclick = () => FeedbackOS.open({ type: "bug" });
         document.getElementById("idea").onclick = () => FeedbackOS.open({ type: "feature" });

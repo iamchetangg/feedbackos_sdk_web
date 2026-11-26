@@ -23,7 +23,8 @@
 | 👤 **User identity** | Link feedback to your signed-in users, or keep it anonymous. |
 | 🗳 **Board & roadmap data** | Read the public board and roadmap and let users vote. |
 | 💬 **Threads** | Read your team's replies, answer them, and show unread counts. |
-| 🪶 **Small** | No dependencies. The script-tag build is about 14 KB gzipped. |
+| 🔔 **Live notifications** | Replies and status changes arrive in real time over a WebSocket. |
+| 🪶 **Small** | No dependencies. The script-tag build is about 15 KB gzipped. |
 
 ## Contents
 
@@ -33,10 +34,11 @@
 4. [Headless submission](#headless-submission)
 5. [Identify users](#identify-users)
 6. [Board, roadmap & threads](#board-roadmap--threads)
-7. [Events](#events)
-8. [Options](#options)
-9. [Error handling](#error-handling)
-10. [Good to know](#good-to-know)
+7. [Live notifications](#live-notifications)
+8. [Events](#events)
+9. [Options](#options)
+10. [Error handling](#error-handling)
+11. [Good to know](#good-to-know)
 
 ## Installation
 
@@ -180,6 +182,33 @@ await FeedbackOS.sendReply(itemId, "Thanks, that fixed it!");
 await FeedbackOS.markThreadRead(itemId);
 ```
 
+## Live notifications
+
+When live notifications are enabled for your app in FeedbackOS, the SDK keeps a WebSocket open while the page is visible. Your team's replies and status changes then arrive in real time:
+
+```ts
+FeedbackOS.on("reply", ({ itemId, authorName, preview }) => {
+  showToast(`${authorName ?? "The team"} replied: ${preview}`, () => openThread(itemId));
+});
+
+FeedbackOS.on("statusChanged", ({ itemId, toStatus }) => {
+  console.log(itemId, "is now", toStatus); // "planned" | "in_progress" | "shipped" | …
+});
+
+// Keep a badge up to date. Fired on connect, after events, and after markThreadRead().
+FeedbackOS.on("unreadCount", ({ count }) => setBadge(count));
+
+FeedbackOS.unreadCount;     // last known count (no network), or null
+FeedbackOS.isLiveConnected; // true while the socket is open
+FeedbackOS.on("connection", ({ connected }) => {});
+```
+
+Good to know:
+- **When it connects:** only while the tab is visible. It closes 30 s after the tab is hidden and reconnects when the tab is shown again or the network comes back.
+- **Keepalive and reconnects:** it pings every 45 s and recycles a connection that stops answering. Reconnects back off from 1 s up to 5 min, with jitter.
+- **Missed events:** events sent while disconnected aren't replayed. The SDK re-fetches the unread count on every reconnect, so badges stay right.
+- **Turning it off:** pass `liveNotifications: false` to `init`.
+
 ## Events
 
 ```ts
@@ -188,6 +217,7 @@ FeedbackOS.on("queued", ({ clientSubmissionId }) => console.log("saved offline")
 FeedbackOS.on("failed", ({ error }) => console.warn("queued report rejected", error));
 FeedbackOS.on("open", () => {});
 FeedbackOS.on("close", () => {});
+// Live notifications: "reply", "statusChanged", "unreadCount", "connection"
 off(); // unsubscribe
 ```
 
@@ -202,6 +232,7 @@ off(); // unsubscribe
 | `build` | none | Build number or commit |
 | `apiUrl` | `https://api.feedbackos.dev` | API origin |
 | `timeoutMs` | `15000` | Request timeout |
+| `liveNotifications` | `true` | Real-time replies and status changes, if enabled for the app |
 | `autoFlush` | `true` | Retry queued submissions when back online, on tab focus, and every minute |
 | `debug` | `false` | Log to the console |
 | `widget` | `{}` | Widget options (see [Widget](#widget)), or `false` |
@@ -237,8 +268,7 @@ try {
 ## Good to know
 
 - **Offline queue.** Up to 20 reports, kept for 7 days, stored in `localStorage` per key. A queued report is only sent while the same user (or the same anonymous visitor) is active.
-- **Content Security Policy.** Allow `connect-src https://api.feedbackos.dev https://*.r2.cloudflarestorage.com` (screenshots upload straight to storage). The widget injects a `<style>` into its Shadow DOM, so strict `style-src` policies need `'unsafe-inline'`.
-- **Live notifications** are not in the web SDK yet. Poll `getUnreadCount()` if you need a badge.
+- **Content Security Policy.** Allow `connect-src https://api.feedbackos.dev wss://api.feedbackos.dev https://*.r2.cloudflarestorage.com` (screenshots upload straight to storage). The widget injects a `<style>` into its Shadow DOM, so strict `style-src` policies need `'unsafe-inline'`.
 
 ## License
 
