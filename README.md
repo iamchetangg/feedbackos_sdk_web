@@ -8,7 +8,7 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/feedbackos-web"><img src="https://img.shields.io/npm/v/feedbackos-web.svg" alt="npm version"/></a>
   <img src="https://img.shields.io/badge/platform-web-blue" alt="platform"/>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg" alt="MIT license"/></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-BSD--3--Clause-green.svg" alt="BSD 3-Clause license"/></a>
 </p>
 
 ---
@@ -393,4 +393,4 @@ try {
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+BSD 3-Clause, see [LICENSE](LICENSE).

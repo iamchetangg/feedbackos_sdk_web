@@ -2,7 +2,7 @@
   "name": "feedbackos-web",
   "version": "0.3.0",
   "description": "FeedbackOS SDK for the web: collect bug reports and feature requests from your users.",
-  "license": "MIT",
+  "license": "BSD-3-Clause",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/iamchetangg/feedbackos_sdk_web.git"
