@@ -121,3 +121,16 @@ export interface Thread extends MyItem {
   replies: ThreadReply[];
   events: ThreadEvent[];
 }
+
+/** `POST /v1/sdk/me/stream-ticket`: single-use, valid for 60 seconds. */
+export interface StreamTicket {
+  ticket: string;
+  expires_at: string;
+}
+
+/** `POST /v1/sdk/session`. `device_secret` only on the first call from a device. */
+export interface SessionResponse {
+  device_secret?: string;
+  session_token: string;
+  expires_at: string;
+}

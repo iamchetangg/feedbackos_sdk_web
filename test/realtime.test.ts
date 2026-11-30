@@ -83,11 +83,11 @@ describe("parseFrame", () => {
 });
 
 describe("helpers", () => {
-  it("builds the stream URL with credentials", () => {
-    expect(streamUrl("https://api.feedbackos.dev/", "fos_pk_x", "dev-1")).toBe(
-      "wss://api.feedbackos.dev/v1/sdk/me/stream?key=fos_pk_x&device=dev-1",
+  it("builds the stream URL with only the ticket", () => {
+    expect(streamUrl("https://api.feedbackos.dev/", "fos_st_abc")).toBe(
+      "wss://api.feedbackos.dev/v1/sdk/me/stream?ticket=fos_st_abc",
     );
-    expect(streamUrl("http://localhost:8787", "k", "d")).toBe("ws://localhost:8787/v1/sdk/me/stream?key=k&device=d");
+    expect(streamUrl("http://localhost:8787", "t")).toBe("ws://localhost:8787/v1/sdk/me/stream?ticket=t");
   });
 
   it("uses equal-jitter backoff capped at 5 minutes", () => {
@@ -229,9 +229,17 @@ describe("FeedbackOSClient live notifications", () => {
 
   function make(realtime?: { enabled: boolean }, extra: Record<string, unknown> = {}) {
     let unread = 0;
-    const f = vi.fn(async (input: string) => {
+    let tickets = 0;
+    let ticketStatus = 201;
+    const ticketHeaders: Array<Record<string, string>> = [];
+    const f = vi.fn(async (input: string, init?: RequestInit) => {
       const p = new URL(input).pathname;
       if (p.startsWith("/v1/sdk/config/")) return json(200, config(realtime));
+      if (p === "/v1/sdk/me/stream-ticket" && init?.method === "POST") {
+        ticketHeaders.push(init.headers as Record<string, string>);
+        if (ticketStatus !== 201) return json(ticketStatus, { error: { code: "unavailable", message: "x" } });
+        return json(201, { ticket: `fos_st_${++tickets}`, expires_at: "t" });
+      }
       if (p === "/v1/sdk/me/unread") return json(200, { count: unread });
       if (p === "/v1/sdk/identify") return new Response(null, { status: 204 });
       return json(404, null);
@@ -246,7 +254,13 @@ describe("FeedbackOSClient live notifications", () => {
       ...extra,
     });
     cleanups.push(() => client.dispose());
-    return { client, setUnread: (n: number) => (unread = n) };
+    return {
+      client,
+      f,
+      ticketHeaders,
+      setUnread: (n: number) => (unread = n),
+      failTickets: (status: number) => (ticketStatus = status),
+    };
   }
 
   const settle = async () => {
@@ -261,7 +275,7 @@ describe("FeedbackOSClient live notifications", () => {
     expect(FakeSocket.all).toHaveLength(0);
   });
 
-  it("connects with key and device in the URL and emits events and unread counts", async () => {
+  it("connects with a fresh ticket in the URL and emits events and unread counts", async () => {
     const { client, setUnread } = make({ enabled: true });
     const replies: unknown[] = [];
     const counts: number[] = [];
@@ -272,7 +286,9 @@ describe("FeedbackOSClient live notifications", () => {
     client.start();
     await settle();
 
-    expect(last().url).toBe(`wss://api.test/v1/sdk/me/stream?key=${KEY}&device=${client.getDeviceId()}`);
+    expect(last().url).toBe("wss://api.test/v1/sdk/me/stream?ticket=fos_st_1");
+    expect(last().url).not.toContain(KEY);
+    expect(last().url).not.toContain(client.getDeviceId());
     last().open();
     await settle();
     expect(client.isLiveConnected).toBe(true);
@@ -301,7 +317,72 @@ describe("FeedbackOSClient live notifications", () => {
     await settle();
     last().open();
     await client.identify("user_1");
+    await settle(); // the reconnect fetches a new ticket first
     expect(FakeSocket.all).toHaveLength(2);
+    expect(FakeSocket.all[0]!.closed).toBe(true);
+    client.dispose();
+  });
+
+  it("sends key and device as headers when fetching the ticket", async () => {
+    const { client, ticketHeaders } = make({ enabled: true });
+    client.start();
+    await settle();
+    expect(ticketHeaders).toHaveLength(1);
+    expect(ticketHeaders[0]).toMatchObject({
+      "X-FeedbackOS-Key": KEY,
+      "X-FeedbackOS-Device": client.getDeviceId(),
+    });
+    client.dispose();
+  });
+
+  it("uses a new ticket for every reconnect", async () => {
+    const { client } = make({ enabled: true });
+    client.start();
+    await settle();
+    last().open();
+    last().drop();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await settle();
+    expect(FakeSocket.all.map((s) => new URL(s.url).searchParams.get("ticket"))).toEqual([
+      "fos_st_1",
+      "fos_st_2",
+    ]);
+    client.dispose();
+  });
+
+  it("backs off when the ticket request fails, then connects", async () => {
+    const { client, f, failTickets } = make({ enabled: true });
+    failTickets(503);
+    client.start();
+    await settle();
+    expect(FakeSocket.all).toHaveLength(0);
+    const ticketCalls = () => f.mock.calls.filter(([u]) => String(u).endsWith("/me/stream-ticket")).length;
+    expect(ticketCalls()).toBe(1);
+    failTickets(201);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await settle();
+    expect(ticketCalls()).toBe(2);
+    expect(FakeSocket.all).toHaveLength(1);
+    client.dispose();
+  });
+
+  it("doesn't start a second attempt while a ticket is being fetched", async () => {
+    let release!: (r: Response) => void;
+    const { client, f } = make({ enabled: true });
+    const original = f.getMockImplementation()!;
+    f.mockImplementation(async (input: string, init?: RequestInit) =>
+      String(input).endsWith("/me/stream-ticket")
+        ? new Promise<Response>((r) => (release = r))
+        : original(input, init),
+    );
+    client.start();
+    await settle();
+    window.dispatchEvent(new Event("online"));
+    setVisibility("visible");
+    await settle();
+    release(json(201, { ticket: "fos_st_only", expires_at: "t" }));
+    await settle();
+    expect(FakeSocket.all.map((s) => s.url)).toEqual(["wss://api.test/v1/sdk/me/stream?ticket=fos_st_only"]);
     client.dispose();
   });
 });

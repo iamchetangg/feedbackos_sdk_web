@@ -19,6 +19,11 @@ export class FeedbackOSError extends Error {
 export class NetworkError extends FeedbackOSError {}
 /** The publishable key is missing, malformed or revoked (401). */
 export class AuthenticationError extends FeedbackOSError {}
+/**
+ * `identify()` was refused: `invalid_user_hash` (the hash doesn't match the id) or
+ * `identity_verification_required` (the app requires a `userHash`).
+ */
+export class IdentityVerificationError extends FeedbackOSError {}
 /** The workspace needs an active plan (402). */
 export class SubscriptionError extends FeedbackOSError {}
 /** The request body was rejected (400). Not retryable. */
@@ -63,7 +68,16 @@ export function errorFromResponse(
   switch (code) {
     case "unauthorized":
     case "invalid_key":
+    case "session_required":
+    case "session_expired":
+    case "device_secret_invalid":
+    case "device_secret_exists":
+    // The site isn't in the app's allowed origins: a setup problem, so pause like a bad key.
+    case "origin_not_allowed":
       return new AuthenticationError(message, opts);
+    case "invalid_user_hash":
+    case "identity_verification_required":
+      return new IdentityVerificationError(message, opts);
     case "subscription_required":
       return new SubscriptionError(message, opts);
     case "invalid_request":

@@ -17,28 +17,30 @@
 
 | | |
 |---|---|
-| 📝 **Drop-in widget** | A floating button and feedback form for bug reports and feature requests, with screenshots (pick, paste or drop). Styles are isolated in a Shadow DOM. |
-| ⚡ **Headless API** | Submit feedback from your own UI with a typed client. |
+| 📝 **Drop-in widget** | A floating button that opens Board, Roadmap and My requests, a feedback form with screenshots (pick, paste or drop), and a chat view for each request. Styles are isolated in a Shadow DOM. |
+| ⚡ **Headless API** | Typed methods for everything, plus state controllers for threads and the board that work with any UI library. |
 | 📦 **Offline-first** | Submissions are saved in the browser and sent automatically when the network is back. |
 | 👤 **User identity** | Link feedback to your signed-in users, or keep it anonymous. |
-| 🗳 **Board & roadmap data** | Read the public board and roadmap and let users vote. |
-| 💬 **Threads** | Read your team's replies, answer them, and show unread counts. |
+| 🗳 **Board & roadmap** | Show the public board and roadmap and let users vote. |
+| 💬 **Conversations** | Users see their previous requests, chat with your team, and get unread badges. |
 | 🔔 **Live notifications** | Replies and status changes arrive in real time over a WebSocket. |
-| 🪶 **Small** | No dependencies. The script-tag build is about 15 KB gzipped. |
+| 🪶 **Small** | No dependencies. The script-tag build is about 25 KB gzipped. |
 
 ## Contents
 
 1. [Installation](#installation)
 2. [Initialize](#initialize)
 3. [Widget](#widget)
-4. [Headless submission](#headless-submission)
-5. [Identify users](#identify-users)
-6. [Board, roadmap & threads](#board-roadmap--threads)
-7. [Live notifications](#live-notifications)
-8. [Events](#events)
-9. [Options](#options)
-10. [Error handling](#error-handling)
-11. [Good to know](#good-to-know)
+4. [Drop-in screens](#drop-in-screens)
+5. [Headless submission](#headless-submission)
+6. [Identify users](#identify-users)
+7. [Headless controllers](#headless-controllers)
+8. [Board, roadmap & threads methods](#board-roadmap--threads-methods)
+9. [Live notifications](#live-notifications)
+10. [Events](#events)
+11. [Options](#options)
+12. [Error handling](#error-handling)
+13. [Good to know](#good-to-know)
 
 ## Installation
 
@@ -52,7 +54,7 @@ npm install feedbackos-web
 
 ```html
 <script
-  src="https://unpkg.com/feedbackos-web@0.1.0/dist/feedbackos.iife.js"
+  src="https://unpkg.com/feedbackos-web@0.3.0/dist/feedbackos.iife.js"
   data-key="fos_pk_your_key"
   defer
 ></script>
@@ -86,7 +88,7 @@ useEffect(() => {
 
 ## Widget
 
-By default `init` adds a **Feedback** button in the bottom-right corner. Customise it, or hide it and open the form from your own button:
+By default `init` adds a **Feedback** button in the bottom-right corner. It opens the [drop-in screens](#drop-in-screens) (Board, Roadmap, My requests) with a **New request** button, and shows a badge when your team has replied. Customise it, or hide it and open the form from your own button:
 
 ```ts
 FeedbackOS.init({
@@ -95,8 +97,11 @@ FeedbackOS.init({
     position: "bottom-left",   // or "bottom-right"
     launcherLabel: "Send feedback",
     theme: "auto",             // "light" | "dark" | "auto"
-    primaryColor: "#0ea5e9",
+    primaryColor: "#0ea5e9",   // your brand colour; the rest of the accent is derived from it
     showCategory: true,        // show the category picker when the app has categories
+    launcherOpens: "home",     // or "form" to open the feedback form directly
+    size: "default",           // or "fill" to cover the screen, 12px in from every edge
+    expandable: true,          // expand/shrink button in the panel header
   },
 });
 
@@ -108,7 +113,28 @@ document.querySelector("#report-bug")!.addEventListener("click", () => {
 });
 ```
 
-`FeedbackOS.close()` closes the form and `FeedbackOS.isOpen` tells you if it is open. Pass `widget: false` if you never want the widget mounted at startup. `FeedbackOS.open()` will still mount it on demand.
+**Brand colour.** Set one colour with `primaryColor` (hex, `rgb()`, or any CSS colour name). The widget builds the rest of the accent from it, separately for light and dark mode:
+
+| Derived | Used for | Rule |
+|---|---|---|
+| Fill | Buttons, launcher, your chat bubbles, badges | Your exact colour on light. On dark, lightened only if it would be hard to see (3:1) |
+| Text on fill | Button labels, bubble text | White or near-black, whichever reads better |
+| Tint | Selected tabs and votes, focus halos | The fill at 10% (light) / 14% (dark) |
+| Accent text | Links, selected votes, "New reply", tags | The fill, darkened (light) or lightened (dark) until it reads at 4.5:1 on the tint |
+
+Without `primaryColor` the widget uses the FeedbackOS green. To use the same colours in your own UI, call `derivePrimaryPalette("#0ea5e9")`, which returns `{ light, dark }`, each with `primary`, `onPrimary`, `primaryLight` and `primaryText`.
+
+`FeedbackOS.close()` closes the panel and `FeedbackOS.isOpen` tells you if it is open. Pass `widget: false` if you never want the widget mounted at startup. `FeedbackOS.open()` and the other `open*()` methods will still mount it on demand, with or without the launcher. They work even if called from a `<head>` script before `<body>` exists: the panel shows once the page is ready.
+
+**Panel size.** The panel opens as a popup in the launcher's corner. Users can expand it to fill the screen, 12px in from every edge (or the device's safe area, if that is larger), with the button in its header. Set `expandable: false` to remove that button. To change the size from code:
+
+```ts
+FeedbackOS.setSize("fill");    // now if open, otherwise the next time it opens
+FeedbackOS.setSize("default"); // back to the corner popup
+FeedbackOS.size;               // "default" | "fill"
+```
+
+The size stays the same when the panel is closed and opened again. When the panel fills a screen at least 760px wide, My requests shows the list on the left and the selected conversation on the right.
 
 With the script tag, use data attributes:
 
@@ -118,8 +144,11 @@ With the script tag, use data attributes:
 | `data-launcher` | `"false"` to hide the button |
 | `data-position` | `"bottom-left"` |
 | `data-theme` | `"light"`, `"dark"`, `"auto"` |
-| `data-primary-color` | `"#0ea5e9"` |
+| `data-primary-color` | `"#0ea5e9"`: your brand colour. The rest of the accent is derived from it (see [Brand colour](#widget)) |
 | `data-label` | `"Send feedback"` |
+| `data-launcher-opens` | `"form"` to open the form instead of the home screen |
+| `data-size` | `"fill"` to open filling the screen |
+| `data-expandable` | `"false"` to hide the expand/shrink button |
 | `data-app-version` | `"2.3.0"` |
 | `data-api-url` | Custom API origin |
 | `data-widget` | `"false"` to skip mounting at startup |
@@ -128,6 +157,29 @@ With the script tag, use data attributes:
 `window.FeedbackOS` is available after the script runs. A `feedbackos:ready` event fires on `window` at the same time.
 
 The widget hides itself when the app is disabled in the dashboard.
+
+## Drop-in screens
+
+The same screens as the Flutter SDK, ready to open from anywhere:
+
+```ts
+FeedbackOS.openContainer();                  // Board | Roadmap | My requests
+FeedbackOS.openContainer({ tab: "roadmap" }); // "board" | "roadmap" | "requests"
+FeedbackOS.openBoard();
+FeedbackOS.openRoadmap();
+FeedbackOS.openMyFeedback();                 // this user's requests
+FeedbackOS.openThread(itemId);               // one conversation
+
+// Typical: open the conversation when your team replies.
+FeedbackOS.on("reply", ({ itemId }) => FeedbackOS.openThread(itemId));
+```
+
+- **Board**: public requests sorted by Top or New, with voting and "Load more". Requests the user sent are tagged *Yours*.
+- **Roadmap**: Planned, In progress and Shipped.
+- **My requests**: everything this user sent, newest activity first. Requests with unread replies are highlighted, and the tab shows an unread badge.
+- **Conversation**: the request, its progress (Open → Planned → In progress → Shipped), status changes and the chat with your team. Users reply from a composer at the bottom (Enter sends, Shift+Enter adds a line). New replies show up live; if the live connection is down, the open conversation is re-checked every 4 s (`widget.threadPollingMs`) while the tab is visible.
+
+Board and Roadmap appear only when they are turned on for the app in FeedbackOS. When neither is on, the screen shows My requests without a tab bar. When there are unread replies, it opens on My requests.
 
 ## Headless submission
 
@@ -151,7 +203,7 @@ if (result.status === "sent") {
 
 Large images are converted to JPEG of about 256 KB before upload. The browser's OS, browser version and language are attached automatically, with `platform: "web"`.
 
-`FeedbackOS.getConfig()` returns the app's categories and limits.
+`FeedbackOS.getConfig()` returns the app's categories and limits. `FeedbackOS.pendingCount()` returns how many reports are waiting in the offline queue.
 
 ## Identify users
 
@@ -159,15 +211,79 @@ Large images are converted to JPEG of about 256 KB before upload. The browser's 
 // After login. Safe to call on every page load: it only hits the network when the id changes.
 await FeedbackOS.identify(user.id);
 
-// On logout
+// On logout. Reports this user wrote offline that weren't sent yet are deleted.
 await FeedbackOS.clearIdentity();
 ```
 
 Without `identify`, feedback is linked to an anonymous id kept in `localStorage`. To erase a user's data on the server (for example for a GDPR request), call `FeedbackOS.deleteMe()`.
 
-## Board, roadmap & threads
+### Verified identity
 
-There is no built-in UI for these yet. Use the data to build your own:
+Anyone can call `identify()` with any id, so by default the dashboard shows ids as **Unverified**. To prove the id is really your logged-in user, create an identity secret in the dashboard (**App settings → Security**), compute an HMAC of the user id **on your server**, and pass it in:
+
+```ts
+// Server (Node). Never ship the secret to the browser.
+const userHash = crypto.createHmac("sha256", process.env.FEEDBACKOS_IDENTITY_SECRET).update(user.id).digest("hex");
+
+// Browser
+await FeedbackOS.identify(user.id, { userHash });
+```
+
+With **Require verified identity** on, unsigned calls fail with `IdentityVerificationError` (`identity_verification_required`), and a wrong hash fails with `invalid_user_hash`.
+
+### Device sessions
+
+The SDK registers this browser once and keeps a device secret in `localStorage` next to the device id. Requests then carry a 30-minute session token (`Authorization: Bearer …`) instead of the bare device id, and tokens are refreshed automatically. Nothing to configure. On servers without sessions the SDK falls back to the device id header.
+
+## Headless controllers
+
+To build your own screens, use the same state containers the widget uses (the web counterparts of the Flutter SDK's `ThreadsBloc` and `BoardBloc`). They load data, update unread counts and votes optimistically, refresh from live events, and fall back to polling. They don't depend on any UI library.
+
+```ts
+const threads = FeedbackOS.createThreadsController();
+const off = threads.subscribe((s) => render(s)); // called after every change
+await threads.loadMyItems();                     // s.items, s.itemsStatus, s.unreadCount
+
+await threads.openThread(itemId);                // s.thread, s.threadStatus; marks it read
+threads.watch(itemId);                           // live refresh, polling fallback while offline
+const reply = await threads.sendReply("Thanks!"); // null on failure, see s.error
+threads.unwatch();
+
+off();
+threads.dispose();                               // when the screen goes away
+```
+
+```ts
+const board = FeedbackOS.createBoardController({ pageSize: 25 });
+board.subscribe((s) => render(s));     // s.items, s.boardStatus, s.hasMore, s.roadmap, s.voting, s.error
+await board.load("top");               // or "new"
+await board.loadMore();
+await board.toggleVote(itemId);        // optimistic, rolled back on failure
+await board.loadRoadmap();
+```
+
+`getState()` returns a new object after every change, so it works directly with React:
+
+```tsx
+import { useEffect, useMemo, useSyncExternalStore } from "react";
+
+function MyRequests() {
+  const threads = useMemo(() => FeedbackOS.createThreadsController(), []);
+  useEffect(() => {
+    void threads.loadMyItems();
+    return () => threads.dispose();
+  }, [threads]);
+  const { items, itemsStatus } = useSyncExternalStore(threads.subscribe, threads.getState);
+  if (itemsStatus === "loading" && !items.length) return <p>Loading…</p>;
+  return <ul>{items.map((i) => <li key={i.id}>{i.title}{i.has_unread && " •"}</li>)}</ul>;
+}
+```
+
+Statuses are `"idle" | "loading" | "ready" | "error"`. Errors are `FeedbackOSError`s in `state.error`, and controller methods don't throw.
+
+## Board, roadmap & threads methods
+
+Plain async methods, if you'd rather manage state yourself:
 
 ```ts
 const { data, next_cursor } = await FeedbackOS.getBoard({ sort: "top" }); // or "new"
@@ -215,8 +331,9 @@ Good to know:
 const off = FeedbackOS.on("submitted", ({ item }) => console.log("sent", item.id));
 FeedbackOS.on("queued", ({ clientSubmissionId }) => console.log("saved offline"));
 FeedbackOS.on("failed", ({ error }) => console.warn("queued report rejected", error));
-FeedbackOS.on("open", () => {});
+FeedbackOS.on("open", ({ view, tab }) => {}); // view: "form" | "home" | "thread"
 FeedbackOS.on("close", () => {});
+FeedbackOS.on("threadOpened", ({ itemId }) => {}); // the widget showed a conversation
 // Live notifications: "reply", "statusChanged", "unreadCount", "connection"
 off(); // unsubscribe
 ```
@@ -230,13 +347,14 @@ off(); // unsubscribe
 | `publishableKey` | required | `fos_pk_…` |
 | `appVersion` | `"web"` | Your app version, shown with each report |
 | `build` | none | Build number or commit |
-| `apiUrl` | `https://api.feedbackos.dev` | API origin |
+| `apiUrl` | `https://api.feedbackos.dev` | API origin. Must be `https://` (plain `http://` only for localhost) |
 | `timeoutMs` | `15000` | Request timeout |
 | `liveNotifications` | `true` | Real-time replies and status changes, if enabled for the app |
 | `autoFlush` | `true` | Retry queued submissions when back online, on tab focus, and every minute |
 | `debug` | `false` | Log to the console |
 | `widget` | `{}` | Widget options (see [Widget](#widget)), or `false` |
 | `storage` | `localStorage` | Custom `{ get, set, remove }` storage |
+| `persistScreenshots` | `true` | Keep screenshots of unsent reports in storage. With `false` they stay in memory, so a report sent after a reload has no screenshots |
 | `fetch` | `globalThis.fetch` | Custom fetch |
 
 ## Error handling
@@ -246,7 +364,8 @@ Methods throw subclasses of `FeedbackOSError` with a `code` and, for HTTP errors
 | Error | When |
 |---|---|
 | `ValidationError` | Bad input (e.g. a title shorter than 3 characters) |
-| `AuthenticationError` | The key is invalid or revoked |
+| `AuthenticationError` | The key is invalid or revoked, or this website isn't in the app's allowed origins (`origin_not_allowed`) |
+| `IdentityVerificationError` | `identify()` was refused: `invalid_user_hash` or `identity_verification_required` |
 | `SubscriptionError` | The workspace needs an active plan |
 | `RateLimitError` | Too many requests. `retryAfter` is in seconds |
 | `PayloadTooLargeError`, `StorageError` | A screenshot is too large, or storage is full |
@@ -267,7 +386,9 @@ try {
 
 ## Good to know
 
-- **Offline queue.** Up to 20 reports, kept for 7 days, stored in `localStorage` per key. A queued report is only sent while the same user (or the same anonymous visitor) is active.
+- **Offline queue.** Up to 20 reports, kept for 7 days, stored in `localStorage` per key. A queued report is only sent while the same user (or the same anonymous visitor) is active. Logging out (`clearIdentity()`) or switching users deletes the previous user's unsent reports (a `failed` event with code `discarded_on_logout`), so the next person on a shared computer can't read them.
+- **Allowed origins.** An app can restrict its key to your websites (**App settings → Security**). Requests from other sites fail with `origin_not_allowed`.
+- **Requests.** The SDK sends no cookies or referrer and bypasses the HTTP cache; per-user responses are `Cache-Control: no-store`.
 - **Content Security Policy.** Allow `connect-src https://api.feedbackos.dev wss://api.feedbackos.dev https://*.r2.cloudflarestorage.com` (screenshots upload straight to storage). The widget injects a `<style>` into its Shadow DOM, so strict `style-src` policies need `'unsafe-inline'`.
 
 ## License

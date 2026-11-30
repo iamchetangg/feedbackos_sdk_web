@@ -22,10 +22,16 @@
     <div class="row">
       <button id="bug">Report a bug</button>
       <button id="idea">Request a feature</button>
+      <button id="board">Board</button>
+      <button id="roadmap">Roadmap</button>
+      <button id="mine">My requests</button>
       <button id="identify">Identify as demo-user</button>
       <button id="logout">Clear identity</button>
       <button id="unread">Unread count</button>
     </div>
+    <h2>Headless</h2>
+    <p>The same data through <code>ThreadsController</code>, rendered with plain DOM:</p>
+    <ul id="headless"></ul>
     <pre id="log"></pre>
 
     <script>
@@ -52,6 +58,7 @@
         FeedbackOS.on("failed", (e) => log("failed", e.error.code));
         FeedbackOS.on("connection", (e) => log("live", e.connected ? "connected" : "disconnected"));
         FeedbackOS.on("reply", (e) => log("reply on", e.itemId, e.preview));
+        FeedbackOS.on("threadOpened", (e) => log("thread opened", e.itemId));
         FeedbackOS.on("statusChanged", (e) => log("status", e.itemId, e.fromStatus, "→", e.toStatus));
         FeedbackOS.on("unreadCount", (e) => log("unread", e.count));
         const run = (p) => p.then((r) => log("ok", r ?? "")).catch((e) => log("error", e.code, e.message));
@@ -60,6 +67,29 @@
         document.getElementById("identify").onclick = () => run(FeedbackOS.identify("demo-user"));
         document.getElementById("logout").onclick = () => run(FeedbackOS.clearIdentity());
         document.getElementById("unread").onclick = () => run(FeedbackOS.getUnreadCount());
+        document.getElementById("board").onclick = () => FeedbackOS.openBoard();
+        document.getElementById("roadmap").onclick = () => FeedbackOS.openRoadmap();
+        document.getElementById("mine").onclick = () => FeedbackOS.openMyFeedback();
+
+        // Headless: list this user's requests; click one to open its conversation in the widget.
+        const threads = FeedbackOS.createThreadsController();
+        const list = document.getElementById("headless");
+        threads.subscribe(({ items, itemsStatus }) => {
+          list.replaceChildren(
+            ...(items.length
+              ? items.map((i) => {
+                  const li = document.createElement("li");
+                  const b = document.createElement("button");
+                  b.textContent = `${i.has_unread ? "● " : ""}${i.title} (${i.status})`;
+                  b.onclick = () => FeedbackOS.openThread(i.id);
+                  li.append(b);
+                  return li;
+                })
+              : [Object.assign(document.createElement("li"), { textContent: itemsStatus === "loading" ? "Loading…" : "No requests yet" })]),
+          );
+        });
+        void threads.loadMyItems();
+        FeedbackOS.on("submitted", () => void threads.refreshMyItems());
       });
     </script>
   </body>

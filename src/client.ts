@@ -4,6 +4,7 @@ import { FeedbackOSError, ValidationError } from "./core/errors";
 import { HttpClient } from "./core/http";
 import { IdentityStore, uuidv4 } from "./core/identity";
 import { SubmissionQueue } from "./core/queue";
+import { SessionManager } from "./core/session";
 import {
   RealtimeClient,
   streamUrl,
@@ -12,12 +13,15 @@ import {
   type WebSocketFactory,
 } from "./core/realtime";
 import { BrowserStore, type KeyValueStore } from "./core/storage";
+import { BoardController, type BoardControllerOptions } from "./controllers/board";
+import { ThreadsController } from "./controllers/threads";
 import type {
   BoardPage,
   FeedbackType,
   PingResponse,
   Roadmap,
   SdkConfig,
+  StreamTicket,
   SubmitFeedbackBody,
   SubmittedItem,
   Thread,
@@ -70,6 +74,20 @@ export interface ClientOptions {
   liveNotifications?: boolean;
   /** Advanced: custom WebSocket factory. */
   createWebSocket?: WebSocketFactory;
+  /**
+   * Keep screenshots of reports that couldn't be sent yet in localStorage until they are
+   * delivered (default true). With false they stay in memory only: if the page reloads
+   * first, the report is sent without its screenshots.
+   */
+  persistScreenshots?: boolean;
+}
+
+export interface IdentifyOptions {
+  /**
+   * Hex HMAC-SHA256 of the user id, keyed with your app's identity secret and computed on
+   * your server. Marks the user as verified; required when the app enforces verified identity.
+   */
+  userHash?: string;
 }
 
 export interface SubmitFeedbackInput {
@@ -92,8 +110,11 @@ export interface ClientEvents extends Record<string, unknown> {
   queued: { clientSubmissionId: string; error: FeedbackOSError };
   /** A queued submission was rejected by the server and dropped. */
   failed: { clientSubmissionId: string; error: FeedbackOSError };
-  open: { type?: FeedbackType };
+  /** The widget panel opened. `view` is the first screen shown. */
+  open: { type?: FeedbackType; view: "form" | "home" | "thread"; tab?: "board" | "roadmap" | "requests" };
   close: Record<string, never>;
+  /** The widget showed a conversation thread. */
+  threadOpened: { itemId: string };
   /** Live: your team replied to one of this user's requests. */
   reply: ReplyReceivedEvent;
   /** Live: the status of one of this user's requests changed. */
@@ -112,6 +133,7 @@ export class FeedbackOSClient {
   readonly publishableKey: string;
   readonly events = new Emitter<ClientEvents>();
   private readonly http: HttpClient;
+  private readonly session: SessionManager;
   private readonly identity: IdentityStore;
   private readonly store: KeyValueStore;
   private readonly queue: SubmissionQueue;
@@ -142,6 +164,15 @@ export class FeedbackOSClient {
       getDeviceId: () => this.identity.getDeviceId(),
       fetch: options.fetch,
     });
+    this.session = new SessionManager({
+      http: this.http,
+      store: this.store,
+      identity: this.identity,
+      log: (...a) => this.log(...a),
+      // A new device id: the server no longer knows the user, so identify() must run again.
+      onDeviceReset: () => this.store.remove(IDENTIFIED_KEY),
+    });
+    this.http.setAuth(this.session);
     this.queue = new SubmissionQueue({
       store: this.store,
       scope: key,
@@ -149,6 +180,7 @@ export class FeedbackOSClient {
       uploadDataUrl: async (dataUrl) =>
         uploadScreenshot(this.http, dataUrlToBlob(dataUrl), await this.uploadLimits(), async (b) => b),
       currentUserId: () => this.identity.getExternalUserId(),
+      persistScreenshots: options.persistScreenshots,
       onSent: (clientSubmissionId, item) => {
         this.log("submission sent", clientSubmissionId);
         this.events.emit("submitted", { clientSubmissionId, item });
@@ -213,7 +245,9 @@ export class FeedbackOSClient {
     }
     if (!config.realtime?.enabled || this.realtime || this.isDisposed) return;
     this.realtime = new RealtimeClient({
-      url: () => streamUrl(this.http.apiUrl, this.publishableKey, this.identity.getDeviceId()),
+      // A fresh single-use ticket per attempt: browsers can't send the key/device headers on a
+      // WebSocket, and those long-lived credentials must not end up in URLs (and server logs).
+      url: async () => streamUrl(this.http.apiUrl, (await this.createStreamTicket()).ticket),
       createSocket: factory,
       log: (...a) => this.log(...a),
       onOpen: () => void this.refreshUnread(),
@@ -230,6 +264,10 @@ export class FeedbackOSClient {
       },
     });
     this.realtime.start();
+  }
+
+  private createStreamTicket(): Promise<StreamTicket> {
+    return this.http.post<StreamTicket>("/me/stream-ticket");
   }
 
   /** Fetches the unread count and emits `unreadCount` if it changed. */
@@ -272,38 +310,62 @@ export class FeedbackOSClient {
    * Links this browser to your own user id so their reports and replies follow them.
    * Safe to call on every page load: the request is only sent when the id changes.
    */
-  async identify(externalUserId: string): Promise<void> {
+  async identify(externalUserId: string, opts: IdentifyOptions = {}): Promise<void> {
     const id = String(externalUserId ?? "").trim();
     if (!id || id.length > 255) {
       throw new ValidationError("externalUserId must be 1–255 characters", { code: "invalid_request" });
     }
-    if (this.store.get(IDENTIFIED_KEY) === id) {
+    const userHash = opts.userHash?.trim().toLowerCase() || undefined;
+    if (userHash !== undefined && !/^[0-9a-f]{64}$/.test(userHash)) {
+      throw new ValidationError("userHash must be a 64-character hex HMAC-SHA256", { code: "invalid_request" });
+    }
+    // Remember the hash too, so adding one later (or a new one) is sent to the server.
+    const marker = `${id}\u0000${userHash ?? ""}`;
+    if (this.store.get(IDENTIFIED_KEY) === marker) {
       this.identity.setExternalUserId(id);
       return;
     }
-    await this.http.post("/identify", { external_user_id: id });
+    const previous = this.identity.getExternalUserId();
+    await this.http.post("/identify", { external_user_id: id, ...(userHash ? { user_hash: userHash } : {}) });
     this.identity.setExternalUserId(id);
-    this.store.set(IDENTIFIED_KEY, id);
+    this.store.set(IDENTIFIED_KEY, marker);
+    if (previous === null) this.queue.reassignAnonymous(id);
+    else if (previous !== id) this.discardQueuedFor(previous);
     this.flushQueue();
     this.realtime?.restart();
     void this.refreshUnread();
   }
 
-  /** Unlinks the user (call on logout). */
+  /** Unlinks the user (call on logout). Their reports that weren't sent yet are deleted. */
   async clearIdentity(): Promise<void> {
-    if (this.identity.getExternalUserId() === null && this.store.get(IDENTIFIED_KEY) === null) return;
+    const previous = this.identity.getExternalUserId();
+    if (previous === null && this.store.get(IDENTIFIED_KEY) === null) return;
     await this.http.post("/identify", { external_user_id: null });
     this.identity.setExternalUserId(null);
     this.store.remove(IDENTIFIED_KEY);
+    if (previous !== null) this.discardQueuedFor(previous);
     this.flushQueue();
     this.realtime?.restart();
     void this.refreshUnread();
+  }
+
+  /** On logout or a user switch: the next person on this device must not see these reports. */
+  private discardQueuedFor(userId: string): void {
+    for (const clientSubmissionId of this.queue.removeForUser(userId)) {
+      this.events.emit("failed", {
+        clientSubmissionId,
+        error: new FeedbackOSError("Unsent report deleted because the user logged out", {
+          code: "discarded_on_logout",
+        }),
+      });
+    }
   }
 
   /** Erases this end user's data on the server and forgets the local identity. */
   async deleteMe(): Promise<void> {
     await this.http.delete("/me");
     this.queue.clear();
+    this.session.reset();
     this.identity.clear();
     this.store.remove(IDENTIFIED_KEY);
     this.setUnread(0);
@@ -453,9 +515,22 @@ export class FeedbackOSClient {
     return this.http.post<ThreadReply>(`/me/items/${encodeURIComponent(itemId)}/replies`, { body: text });
   }
 
+  /** Marks a thread read, then resyncs the unread count (emits `unreadCount` when it changed). */
   async markThreadRead(itemId: string): Promise<void> {
     await this.http.post<void>(`/me/items/${encodeURIComponent(itemId)}/read`);
-    void this.refreshUnread();
+    await this.refreshUnread();
+  }
+
+  // ── Headless controllers ────────────────────────────────────────────────
+
+  /** State container for "My requests" and a thread, with live refresh. Call `dispose()` when done. */
+  createThreadsController(): ThreadsController {
+    return new ThreadsController(this);
+  }
+
+  /** State container for the board (sort, paging, votes) and roadmap. */
+  createBoardController(opts?: BoardControllerOptions): BoardController {
+    return new BoardController(this, opts);
   }
 
   // ── Internals ───────────────────────────────────────────────────────────
@@ -463,6 +538,7 @@ export class FeedbackOSClient {
   /** Forget the device id, identity and queued submissions in this browser. */
   clearLocalData(): void {
     this.queue.clear();
+    this.session.reset();
     this.identity.clear();
     this.store.remove(IDENTIFIED_KEY);
   }

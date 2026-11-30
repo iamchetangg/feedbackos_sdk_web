@@ -87,8 +87,11 @@ type SocketLike = Pick<WebSocket, "send" | "close" | "readyState"> & {
 export type WebSocketFactory = (url: string) => SocketLike;
 
 export interface RealtimeClientOptions {
-  /** Returns the full wss:// URL, including credentials (read fresh on each connect). */
-  url: () => string;
+  /**
+   * Returns the wss:// URL to open, called again for every connection attempt. May be async
+   * (the client fetches a single-use ticket here); a rejection backs off like a failed connect.
+   */
+  url: () => string | Promise<string>;
   onEvent: (event: RealtimeEvent) => void;
   onOpen?: () => void;
   onConnectionChange?: (connected: boolean) => void;
@@ -110,6 +113,8 @@ export class RealtimeClient {
   private attempt = 0;
   private unansweredPings = 0;
   private connectedFlag = false;
+  /** True while an async `url()` is pending, so lifecycle events don't start a second attempt. */
+  private resolving = false;
   private pingTimer: ReturnType<typeof setInterval> | undefined;
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   private connectTimer: ReturnType<typeof setTimeout> | undefined;
@@ -164,12 +169,43 @@ export class RealtimeClient {
     clearTimeout(this.reconnectTimer);
     this.reconnectTimer = undefined;
     const gen = ++this.generation;
+    let url: string | Promise<string>;
+    try {
+      url = this.o.url();
+    } catch (err) {
+      this.failAttempt("realtime: could not build stream URL", err);
+      return;
+    }
+    if (typeof url === "string") {
+      this.open(gen, url);
+      return;
+    }
+    this.resolving = true;
+    url.then(
+      (u) => {
+        if (!this.isCurrent(gen)) return;
+        this.resolving = false;
+        this.open(gen, u);
+      },
+      (err) => {
+        if (!this.isCurrent(gen)) return;
+        this.resolving = false;
+        this.failAttempt("realtime: could not get a stream ticket", err);
+      },
+    );
+  }
+
+  private failAttempt(message: string, err: unknown): void {
+    this.o.log?.(message, err);
+    if (this.running && !this.isHidden()) this.scheduleReconnect(this.nextBackoff());
+  }
+
+  private open(gen: number, url: string): void {
     let socket: SocketLike;
     try {
-      socket = this.createSocket(this.o.url());
+      socket = this.createSocket(url);
     } catch (err) {
-      this.o.log?.("realtime: could not open socket", err);
-      this.scheduleReconnect(this.nextBackoff());
+      this.failAttempt("realtime: could not open socket", err);
       return;
     }
     this.socket = socket;
@@ -246,6 +282,7 @@ export class RealtimeClient {
 
   private teardownSocket(): void {
     this.generation++;
+    this.resolving = false;
     clearInterval(this.pingTimer);
     clearTimeout(this.connectTimer);
     clearTimeout(this.stableTimer);
@@ -283,7 +320,7 @@ export class RealtimeClient {
   private listen(): void {
     if (typeof window === "undefined") return;
     const onOnline = () => {
-      if (this.running && !this.socket && !this.isHidden()) {
+      if (this.running && !this.socket && !this.resolving && !this.isHidden()) {
         this.attempt = 0;
         this.connect();
       }
@@ -304,7 +341,7 @@ export class RealtimeClient {
         }, HIDDEN_GRACE_MS);
       } else {
         clearTimeout(this.hiddenTimer);
-        if (!this.socket) {
+        if (!this.socket && !this.resolving) {
           this.attempt = 0;
           this.connect();
         }
@@ -315,11 +352,13 @@ export class RealtimeClient {
   }
 }
 
-/** https://api.example → wss://api.example/v1/sdk/me/stream?key=…&device=… */
-export function streamUrl(apiUrl: string, key: string, deviceId: string): string {
+/**
+ * https://api.example → wss://api.example/v1/sdk/me/stream?ticket=…
+ * Only the single-use ticket goes in the URL, never the key or device id: URLs end up in logs.
+ */
+export function streamUrl(apiUrl: string, ticket: string): string {
   const url = new URL(`${apiUrl.replace(/\/+$/, "")}/v1/sdk/me/stream`);
   url.protocol = url.protocol === "http:" ? "ws:" : "wss:";
-  url.searchParams.set("key", key);
-  url.searchParams.set("device", deviceId);
+  url.searchParams.set("ticket", ticket);
   return url.toString();
 }

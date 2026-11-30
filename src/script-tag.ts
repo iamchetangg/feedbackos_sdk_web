@@ -1,6 +1,6 @@
 // Entry point for the <script> build (dist/feedbackos.iife.js).
 //
-//   <script src="https://unpkg.com/feedbackos-web@0.1.0/dist/feedbackos.iife.js"
+//   <script src="https://unpkg.com/feedbackos-web@0.3.0/dist/feedbackos.iife.js"
 //           data-key="fos_pk_…" defer></script>
 //
 // Exposes `window.FeedbackOS` and, when `data-key` is present, initialises the SDK.
@@ -21,6 +21,9 @@ export function optionsFromScript(script: HTMLElement | null): InitOptions | nul
   if (d.theme === "light" || d.theme === "dark" || d.theme === "auto") widget.theme = d.theme;
   if (d.primaryColor) widget.primaryColor = d.primaryColor;
   if (d.label) widget.launcherLabel = d.label;
+  if (d.size === "fill" || d.size === "default") widget.size = d.size;
+  if (d.expandable === "false") widget.expandable = false;
+  if (d.launcherOpens === "home" || d.launcherOpens === "form") widget.launcherOpens = d.launcherOpens;
 
   return {
     publishableKey: key,

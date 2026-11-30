@@ -30,6 +30,8 @@ export interface QueuedSubmission {
   screenshots: QueuedScreenshot[];
   /** The identified user when the item was created. Only replayed while that user is active. */
   externalUserId: string | null;
+  /** Screenshots are held in memory only (`persistScreenshots: false`); lost on reload. */
+  screenshotsInMemory?: boolean;
   createdAt: number;
   nextAttemptAt: number;
   attempts: number;
@@ -54,6 +56,8 @@ export interface QueueDeps {
   ttlMs?: number;
   onSent?: (id: string, item: SubmittedItem) => void;
   onDropped?: (id: string, error: FeedbackOSError) => void;
+  /** Keep screenshot data in storage until delivery (default true). False = memory only. */
+  persistScreenshots?: boolean;
 }
 
 export function backoffMs(attempts: number, random: () => number = Math.random): number {
@@ -72,6 +76,8 @@ export class SubmissionQueue {
   private readonly d: Required<Omit<QueueDeps, "onSent" | "onDropped">> & Pick<QueueDeps, "onSent" | "onDropped">;
   private flushing: Promise<void> | null = null;
   private readonly inFlight = new Set<string>();
+  /** Screenshots of items queued with `persistScreenshots: false`. */
+  private readonly memoryShots = new Map<string, QueuedScreenshot[]>();
 
   constructor(deps: QueueDeps) {
     this.d = {
@@ -79,6 +85,7 @@ export class SubmissionQueue {
       random: () => Math.random(),
       maxItems: DEFAULT_MAX_ITEMS,
       ttlMs: DEFAULT_TTL_MS,
+      persistScreenshots: true,
       ...deps,
     };
   }
@@ -125,22 +132,61 @@ export class SubmissionQueue {
 
   clear(): void {
     this.d.store.remove(this.key);
+    this.memoryShots.clear();
+  }
+
+  /** Gives anonymous submissions to the user who just identified on this device. */
+  reassignAnonymous(toUserId: string): void {
+    const items = this.load();
+    let changed = false;
+    for (const item of Object.values(items)) {
+      if (item.externalUserId === null) {
+        item.externalUserId = toUserId;
+        changed = true;
+      }
+    }
+    if (changed) this.save(items);
+  }
+
+  /** Deletes a user's unsent submissions (on logout). Returns their ids. */
+  removeForUser(userId: string): string[] {
+    const items = this.load();
+    const ids = Object.keys(items).filter((id) => items[id]!.externalUserId === userId);
+    for (const id of ids) {
+      delete items[id];
+      this.memoryShots.delete(id);
+    }
+    if (ids.length) this.save(items);
+    return ids;
+  }
+
+  private screenshotsOf(id: string, item: QueuedSubmission): QueuedScreenshot[] {
+    // After a reload the in-memory screenshots are gone: send the report without them.
+    return item.screenshotsInMemory ? (this.memoryShots.get(id) ?? []) : item.screenshots;
   }
 
   /** Saves a submission. When full, the oldest item is evicted. */
   enqueue(body: QueuedSubmission["body"], screenshots: string[]): void {
     const items = this.load();
     const now = this.d.now();
+    const shots = screenshots.map((dataUrl) => ({ dataUrl }));
+    const inMemory = !this.d.persistScreenshots && shots.length > 0;
+    if (inMemory) this.memoryShots.set(body.client_submission_id, shots);
     items[body.client_submission_id] = {
       body,
-      screenshots: screenshots.map((dataUrl) => ({ dataUrl })),
+      screenshots: inMemory ? [] : shots,
+      ...(inMemory ? { screenshotsInMemory: true } : {}),
       externalUserId: this.d.currentUserId(),
       createdAt: now,
       nextAttemptAt: now,
       attempts: 0,
     };
     const ids = Object.keys(items).sort((a, b) => items[a]!.createdAt - items[b]!.createdAt);
-    while (ids.length > this.d.maxItems) delete items[ids.shift()!];
+    while (ids.length > this.d.maxItems) {
+      const evicted = ids.shift()!;
+      delete items[evicted];
+      this.memoryShots.delete(evicted);
+    }
     this.save(items);
   }
 
@@ -163,19 +209,21 @@ export class SubmissionQueue {
 
   private async attempt(id: string, item: QueuedSubmission): Promise<SendOutcome> {
     try {
-      const screenshots = [...item.screenshots];
+      const screenshots = [...this.screenshotsOf(id, item)];
       for (let i = 0; i < screenshots.length; i++) {
         const s = screenshots[i]!;
         if (s.uploadId) continue;
         const uploadId = await this.d.uploadDataUrl(s.dataUrl);
         screenshots[i] = { ...s, uploadId };
-        this.patch(id, (cur) => ({ ...cur, screenshots: [...screenshots] }));
+        if (item.screenshotsInMemory) this.memoryShots.set(id, [...screenshots]);
+        else this.patch(id, (cur) => ({ ...cur, screenshots: [...screenshots] }));
       }
       const result = await this.d.submit({
         ...item.body,
         screenshot_upload_ids: screenshots.map((s) => s.uploadId!),
       });
       this.patch(id, () => null);
+      this.memoryShots.delete(id);
       this.d.onSent?.(id, result);
       return { status: "sent", item: result };
     } catch (raw) {
@@ -192,6 +240,8 @@ export class SubmissionQueue {
 
     if (error instanceof UploadNotFoundError || error instanceof UploadInvalidError) {
       // Reservations expire after ~15 minutes: upload again on the next attempt.
+      const mem = this.memoryShots.get(id);
+      if (mem) this.memoryShots.set(id, mem.map(({ dataUrl }) => ({ dataUrl })));
       this.patch(id, (cur) => ({
         ...cur,
         screenshots: cur.screenshots.map(({ dataUrl }) => ({ dataUrl })),
@@ -235,6 +285,7 @@ export class SubmissionQueue {
 
     // Validation, payload too large, storage full, etc.: retrying will not help.
     this.patch(id, () => null);
+    this.memoryShots.delete(id);
     this.d.onDropped?.(id, error);
     return { status: "failed", error };
   }
@@ -256,6 +307,7 @@ export class SubmissionQueue {
     for (const [id, item] of Object.entries(items)) {
       if (now - item.createdAt > this.d.ttlMs) {
         delete items[id];
+        this.memoryShots.delete(id);
         changed = true;
       }
     }

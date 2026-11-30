@@ -25,6 +25,9 @@ describe("script tag", () => {
           "data-theme": "dark",
           "data-primary-color": "#0ea5e9",
           "data-label": "Feedback?",
+          "data-launcher-opens": "form",
+          "data-size": "fill",
+          "data-expandable": "false",
           "data-debug": "true",
         }),
       ),
@@ -39,6 +42,9 @@ describe("script tag", () => {
         theme: "dark",
         primaryColor: "#0ea5e9",
         launcherLabel: "Feedback?",
+        launcherOpens: "form",
+        size: "fill",
+        expandable: false,
       },
     });
   });

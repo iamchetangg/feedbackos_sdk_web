@@ -1,4 +1,5 @@
-import { errorFromResponse, NetworkError, ServerError } from "./errors";
+import { errorFromResponse, NetworkError, ServerError, ValidationError } from "./errors";
+import type { AuthProvider } from "./session";
 
 export const DEFAULT_API_URL = "https://api.feedbackos.dev";
 export const DEFAULT_TIMEOUT_MS = 15_000;
@@ -15,8 +16,27 @@ export interface HttpClientOptions {
 export interface RequestOptions {
   body?: unknown;
   query?: Record<string, string | number | undefined>;
-  /** Skip the key/device headers (only `GET /config/:key`). */
+  /** Skip the key and auth headers (only `GET /config/:key`). */
   anonymous?: boolean;
+  /** Send the key but no auth headers (only `POST /session`, which sends its own). */
+  keyOnly?: boolean;
+  headers?: Record<string, string>;
+}
+
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** Throws unless the API URL is https (plain http is only allowed for loopback development). */
+export function assertSecureApiUrl(apiUrl: string): void {
+  let u: URL;
+  try {
+    u = new URL(apiUrl);
+  } catch {
+    throw new ValidationError(`FeedbackOS: apiUrl is not a valid URL: ${apiUrl}`, { code: "insecure_api_url" });
+  }
+  if (u.protocol === "https:" || (u.protocol === "http:" && LOOPBACK.has(u.hostname))) return;
+  throw new ValidationError("FeedbackOS: apiUrl must use https:// (http:// is only allowed for localhost)", {
+    code: "insecure_api_url",
+  });
 }
 
 export class HttpClient {
@@ -25,14 +45,26 @@ export class HttpClient {
   private readonly timeoutMs: number;
   private readonly getDeviceId: () => string;
   private readonly fetchImpl: typeof fetch;
+  private auth: AuthProvider;
 
   constructor(opts: HttpClientOptions) {
     this.key = opts.publishableKey;
     this.apiUrl = (opts.apiUrl ?? DEFAULT_API_URL).replace(/\/+$/, "");
+    assertSecureApiUrl(this.apiUrl);
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.getDeviceId = opts.getDeviceId;
     // Bind so a bare `fetch` reference keeps its `this` (required by browsers).
     this.fetchImpl = opts.fetch ?? ((input, init) => globalThis.fetch(input, init));
+    // Until a session manager is attached, authenticate with the device id (legacy).
+    this.auth = {
+      headers: async () => ({ "X-FeedbackOS-Device": this.getDeviceId() }),
+      onAuthError: async () => false,
+    };
+  }
+
+  /** Use device sessions (or any other auth) for requests that aren't anonymous. */
+  setAuth(auth: AuthProvider): void {
+    this.auth = auth;
   }
 
   get<T>(path: string, opts: RequestOptions = {}): Promise<T> {
@@ -53,21 +85,27 @@ export class HttpClient {
       if (v !== undefined) url.searchParams.set(k, String(v));
     }
 
-    const headers: Record<string, string> = { Accept: "application/json" };
-    if (opts.body !== undefined) headers["Content-Type"] = "application/json";
-    if (!opts.anonymous) {
-      headers["X-FeedbackOS-Key"] = this.key;
-      headers["X-FeedbackOS-Device"] = this.getDeviceId();
+    const authed = !opts.anonymous && !opts.keyOnly;
+    const attempt = async () => {
+      const headers: Record<string, string> = { Accept: "application/json" };
+      if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+      if (!opts.anonymous) headers["X-FeedbackOS-Key"] = this.key;
+      if (authed) Object.assign(headers, await this.auth.headers());
+      Object.assign(headers, opts.headers);
+      return this.send(url.toString(), {
+        method,
+        headers,
+        body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+      });
+    };
+
+    let res = await attempt();
+    let data = res.status === 204 ? null : await readJson(res);
+    if (res.status === 401 && authed && (await this.auth.onAuthError(errorCode(data)))) {
+      res = await attempt(); // once, with a fresh session
+      data = res.status === 204 ? null : await readJson(res);
     }
-
-    const res = await this.send(url.toString(), {
-      method,
-      headers,
-      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
-    });
-
     if (res.status === 204) return undefined as T;
-    const data = await readJson(res);
     if (!res.ok) throw errorFromResponse(res.status, data, res.headers.get("Retry-After"));
     return data as T;
   }
@@ -91,7 +129,15 @@ export class HttpClient {
     const controller = typeof AbortController === "function" ? new AbortController() : undefined;
     const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
     try {
-      return await this.fetchImpl(url, { ...init, signal: controller?.signal });
+      // No cookies, no referrer, no HTTP cache: responses are per device and the SDK never
+      // relies on ambient credentials.
+      return await this.fetchImpl(url, {
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+        cache: "no-store",
+        ...init,
+        signal: controller?.signal,
+      });
     } catch (err) {
       const timedOut = controller?.signal.aborted;
       throw new NetworkError(timedOut ? "Request timed out" : "Network request failed", {
@@ -102,6 +148,11 @@ export class HttpClient {
       if (timer) clearTimeout(timer);
     }
   }
+}
+
+function errorCode(body: unknown): string {
+  const code = (body as { error?: { code?: unknown } } | null)?.error?.code;
+  return typeof code === "string" ? code : "";
 }
 
 async function readJson(res: Response): Promise<unknown> {

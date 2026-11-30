@@ -1,8 +1,16 @@
 {
   "name": "feedbackos-web",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "FeedbackOS SDK for the web: collect bug reports and feature requests from your users.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/iamchetangg/feedbackos_sdk_web.git"
+  },
+  "homepage": "https://github.com/iamchetangg/feedbackos_sdk_web#readme",
+  "bugs": {
+    "url": "https://github.com/iamchetangg/feedbackos_sdk_web/issues"
+  },
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
@@ -11,9 +19,14 @@
   "jsdelivr": "./dist/feedbackos.iife.js",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js",
-      "require": "./dist/index.cjs"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     },
     "./package.json": "./package.json"
   },
