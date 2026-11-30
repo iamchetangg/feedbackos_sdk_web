@@ -26,7 +26,9 @@ Requires a FeedbackOS API with device sessions (`POST /v1/sdk/session`) and stre
 ### Fixed
 - Live notifications now connect in browsers. Browsers can't send the key/device headers on a WebSocket, and the API never read the old `?key=&device=` query parameters, so the socket was refused and kept retrying.
 
-## [0.2.0] - 2026-11-26
+## 0.2.0 - 2026-11-26
+
+Not published on its own; these changes first shipped in 0.3.0.
 
 ### Added
 - Drop-in screens, matching the Flutter SDK:
@@ -82,6 +84,5 @@ Requires a FeedbackOS API with device sessions (`POST /v1/sdk/session`) and stre
 - Script-tag build (`dist/feedbackos.iife.js`) that initialises from `data-*` attributes, plus ESM and CJS builds with type definitions.
 
 [Unreleased]: https://github.com/iamchetangg/feedbackos_sdk_web/compare/v0.3.0...HEAD
-[0.3.0]: https://github.com/iamchetangg/feedbackos_sdk_web/compare/v0.2.0...v0.3.0
-[0.2.0]: https://github.com/iamchetangg/feedbackos_sdk_web/compare/v0.1.0...v0.2.0
+[0.3.0]: https://github.com/iamchetangg/feedbackos_sdk_web/compare/v0.1.0...v0.3.0
 [0.1.0]: https://github.com/iamchetangg/feedbackos_sdk_web/releases/tag/v0.1.0
