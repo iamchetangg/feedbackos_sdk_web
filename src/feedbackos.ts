@@ -113,6 +113,17 @@ export const FeedbackOS = {
   vote: (itemId: string) => requireClient().vote(itemId),
   unvote: (itemId: string) => requireClient().unvote(itemId),
 
+  /** The hosted public board's shareable URL, or `null` when it isn't published. */
+  getPublicBoardUrl: (opts?: { forceRefresh?: boolean }) => requireClient().getPublicBoardUrl(opts),
+  /** A one-time board link signed in as the current user (5 minutes, single use). */
+  createPublicBoardLink: () => requireClient().createPublicBoardLink(),
+  /**
+   * Opens the hosted public board (`<app>.feedbackos.dev`) in a new tab, signed in
+   * as the current user. Call it from a click handler. Resolves `false` if the
+   * browser blocked the tab.
+   */
+  openPublicBoard: () => requireClient().openPublicBoard(),
+
   getUnreadCount: () => requireClient().getUnreadCount(),
   /** Last known unread count (no network), or null before the first fetch. */
   get unreadCount(): number | null {

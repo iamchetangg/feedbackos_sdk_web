@@ -12,6 +12,11 @@ export interface SdkConfig {
   board: { enabled: boolean };
   roadmap: { enabled: boolean };
   realtime?: { enabled: boolean };
+  /**
+   * The hosted public board at `<app>.feedbackos.dev`. `url` carries no identity,
+   * so it is safe to share. Absent on older servers (treated as disabled).
+   */
+  public_board?: { enabled: boolean; url: string };
   categories: string[];
   statuses: ItemStatus[];
   limits: {
@@ -19,6 +24,12 @@ export interface SdkConfig {
     max_screenshot_bytes: number;
     screenshot_types: string[];
   };
+}
+
+/** A one-time public board link signed in as the current end user (5-minute expiry, single use). */
+export interface BoardHandoff {
+  url: string;
+  expires_at: string;
 }
 
 export interface PingResponse {

@@ -22,6 +22,7 @@
 | 📦 **Offline-first** | Submissions are saved in the browser and sent automatically when the network is back. |
 | 👤 **User identity** | Link feedback to your signed-in users, or keep it anonymous. |
 | 🗳 **Board & roadmap** | Show the public board and roadmap and let users vote. |
+| 🌐 **Public board** | Open your hosted board at `<app>.feedbackos.dev`, signed in as the current user. |
 | 💬 **Conversations** | Users see their previous requests, chat with your team, and get unread badges. |
 | 🔔 **Live notifications** | Replies and status changes arrive in real time over a WebSocket. |
 | 🪶 **Small** | No dependencies. The script-tag build is about 25 KB gzipped. |
@@ -180,6 +181,22 @@ FeedbackOS.on("reply", ({ itemId }) => FeedbackOS.openThread(itemId));
 - **Conversation**: the request, its progress (Open → Planned → In progress → Shipped), status changes and the chat with your team. Users reply from a composer at the bottom (Enter sends, Shift+Enter adds a line). New replies show up live; if the live connection is down, the open conversation is re-checked every 4 s (`widget.threadPollingMs`) while the tab is visible.
 
 Board and Roadmap appear only when they are turned on for the app in FeedbackOS. When neither is on, the screen shows My requests without a tab bar. When there are unread replies, it opens on My requests.
+
+### Public board on the web
+
+When you publish the board in the dashboard (**Settings → Public board**), anyone can vote at `https://<app>.feedbackos.dev`. To open it in a new tab, signed in as the current user so web votes count as the same person:
+
+```ts
+button.addEventListener("click", () => FeedbackOS.openPublicBoard());
+```
+
+Call it from a click handler: the tab opens before any network call, so popup blockers allow it. It uses a one-time link that expires after 5 minutes. If the link can't be created, the plain board URL opens instead. It resolves `false` if the browser blocked the tab, and rejects with code `feature_disabled` when the board isn't published.
+
+For a share link with no identity (or `null` when the board isn't published):
+
+```ts
+const url = await FeedbackOS.getPublicBoardUrl();
+```
 
 ## Headless submission
 
