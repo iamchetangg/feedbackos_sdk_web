@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-11
+
 ### Added
 - **Public board on the web.** `FeedbackOS.openPublicBoard()` opens the app's hosted board (`https://<app>.feedbackos.dev`) in a new tab, signed in as the current end user through a one-time link from `POST /v1/sdk/board-handoff` (5-minute expiry, single use). If the link can't be created, the plain board URL opens instead. The tab is opened before any network call so popup blockers allow it; resolves `false` when the browser blocks it anyway.
 - `getPublicBoardUrl()` returns the shareable board URL, or `null` when the board isn't published. `createPublicBoardLink()` returns the signed `BoardHandoff` for apps that open URLs themselves.
@@ -88,6 +90,7 @@ Not published on its own; these changes first shipped in 0.3.0.
   - Accessible dialog with keyboard support, and a bottom sheet on mobile.
 - Script-tag build (`dist/feedbackos.iife.js`) that initialises from `data-*` attributes, plus ESM and CJS builds with type definitions.
 
-[Unreleased]: https://github.com/iamchetangg/feedbackos_sdk_web/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/iamchetangg/feedbackos_sdk_web/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/iamchetangg/feedbackos_sdk_web/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/iamchetangg/feedbackos_sdk_web/compare/v0.1.0...v0.3.0
 [0.1.0]: https://github.com/iamchetangg/feedbackos_sdk_web/releases/tag/v0.1.0

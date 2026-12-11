@@ -1,6 +1,6 @@
 // Entry point for the <script> build (dist/feedbackos.iife.js).
 //
-//   <script src="https://unpkg.com/feedbackos-web@0.3.0/dist/feedbackos.iife.js"
+//   <script src="https://unpkg.com/feedbackos-web@0.4.0/dist/feedbackos.iife.js"
 //           data-key="fos_pk_…" defer></script>
 //
 // Exposes `window.FeedbackOS` and, when `data-key` is present, initialises the SDK.

@@ -55,7 +55,7 @@ npm install feedbackos-web
 
 ```html
 <script
-  src="https://unpkg.com/feedbackos-web@0.3.0/dist/feedbackos.iife.js"
+  src="https://unpkg.com/feedbackos-web@0.4.0/dist/feedbackos.iife.js"
   data-key="fos_pk_your_key"
   defer
 ></script>
