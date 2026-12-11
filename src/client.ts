@@ -1,6 +1,6 @@
 import { collectDeviceInfo, PLATFORM } from "./core/device";
 import { Emitter } from "./core/emitter";
-import { FeedbackOSError, ValidationError } from "./core/errors";
+import { FeedbackOSError, NotFoundError, ValidationError } from "./core/errors";
 import { HttpClient } from "./core/http";
 import { IdentityStore, uuidv4 } from "./core/identity";
 import { SubmissionQueue } from "./core/queue";
@@ -16,6 +16,7 @@ import { BrowserStore, type KeyValueStore } from "./core/storage";
 import { BoardController, type BoardControllerOptions } from "./controllers/board";
 import { ThreadsController } from "./controllers/threads";
 import type {
+  BoardHandoff,
   BoardPage,
   FeedbackType,
   PingResponse,
@@ -492,6 +493,66 @@ export class FeedbackOSClient {
     return this.http.delete<VoteResult>(`/items/${encodeURIComponent(itemId)}/vote`);
   }
 
+  // ── Public board (<app>.feedbackos.dev) ─────────────────────────────────
+
+  /** The public board config, refetched once if the cached copy says it is off. */
+  private async publicBoard(forceRefresh = false): Promise<{ url: string } | null> {
+    let config = await this.getConfig({ forceRefresh });
+    if (!config.public_board?.enabled && !forceRefresh) config = await this.getConfig({ forceRefresh: true });
+    return config.public_board?.enabled && config.public_board.url ? config.public_board : null;
+  }
+
+  /**
+   * The hosted public board's URL (`https://<app>.feedbackos.dev`), or `null` when
+   * the board isn't published. The URL carries no identity, so it is safe to share.
+   */
+  async getPublicBoardUrl(opts: { forceRefresh?: boolean } = {}): Promise<string | null> {
+    return (await this.publicBoard(opts.forceRefresh))?.url ?? null;
+  }
+
+  /**
+   * A one-time link to the public board, signed in as the current user so votes on
+   * the web count as the same person. It expires after 5 minutes and works once:
+   * open it right away and don't share it. Rejects with code `feature_disabled`
+   * when the board isn't published.
+   */
+  async createPublicBoardLink(): Promise<BoardHandoff> {
+    try {
+      return await this.http.post<BoardHandoff>("/board-handoff");
+    } catch (err) {
+      throw err instanceof NotFoundError ? publicBoardOff() : err;
+    }
+  }
+
+  /**
+   * Opens the public board in a new tab, signed in as the current user. If the
+   * signed link can't be created it opens the plain URL. Call it from a click
+   * handler: the tab is opened before any network call so popup blockers allow it.
+   * Resolves `false` when the browser blocked the tab. Rejects with code
+   * `feature_disabled` (and closes the tab) when the board isn't published.
+   */
+  async openPublicBoard(): Promise<boolean> {
+    const tab = typeof window === "undefined" ? null : window.open("about:blank", "_blank");
+    if (!tab) return false;
+    try {
+      const board = await this.publicBoard();
+      if (!board) throw publicBoardOff();
+      let url = board.url;
+      try {
+        url = (await this.createPublicBoardLink()).url;
+      } catch (err) {
+        if (err instanceof FeedbackOSError && err.code === "feature_disabled") throw err;
+        this.log("public board: signed link failed, opening plain URL", err);
+      }
+      tab.opener = null; // the board must not get a handle on this page
+      tab.location.href = url;
+      return true;
+    } catch (err) {
+      tab.close();
+      throw err;
+    }
+  }
+
   // ── My requests (threads) ───────────────────────────────────────────────
 
   /** Number of this user's threads with unread replies. Also emits `unreadCount` when it changes. */
@@ -546,4 +607,11 @@ export class FeedbackOSClient {
   log(...args: unknown[]): void {
     if (this.options.debug) console.debug("[FeedbackOS]", ...args);
   }
+}
+
+function publicBoardOff(): FeedbackOSError {
+  return new FeedbackOSError(
+    "The public board is not published for this app. Publish it in the dashboard under Settings → Public board.",
+    { code: "feature_disabled", status: 404 },
+  );
 }

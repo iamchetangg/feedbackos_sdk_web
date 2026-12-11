@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Public board on the web.** `FeedbackOS.openPublicBoard()` opens the app's hosted board (`https://<app>.feedbackos.dev`) in a new tab, signed in as the current end user through a one-time link from `POST /v1/sdk/board-handoff` (5-minute expiry, single use). If the link can't be created, the plain board URL opens instead. The tab is opened before any network call so popup blockers allow it; resolves `false` when the browser blocks it anyway.
+- `getPublicBoardUrl()` returns the shareable board URL, or `null` when the board isn't published. `createPublicBoardLink()` returns the signed `BoardHandoff` for apps that open URLs themselves.
+- `SdkConfig.public_board` (`{ enabled, url }`). Treated as disabled when absent.
+
 ## [0.3.0] - 2026-11-30
 
 Requires a FeedbackOS API with device sessions (`POST /v1/sdk/session`) and stream tickets (`POST /v1/sdk/me/stream-ticket`).
