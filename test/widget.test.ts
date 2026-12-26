@@ -626,3 +626,56 @@ describe("Drop-in screens", () => {
     expect(FeedbackOS.pendingCount()).toBe(0);
   });
 });
+
+describe("shipped fixes and voted requests", () => {
+  const shipped = (over: Record<string, unknown>) => {
+    myItems = [{ ...MY_ITEM, status: "shipped", ...over } as typeof MY_ITEM];
+    replies = [];
+  };
+  const open = async () => {
+    const m = await mounted();
+    m.w.openThread(ITEM);
+    await vi.waitFor(() => expect(m.$(".thread-title")).not.toBeNull());
+    return m;
+  };
+
+  it("fix ready: names the version and links to the store", async () => {
+    const store_url = "https://apps.apple.com/app/id1234567890";
+    shipped({ fix: { state: "ready", version: "2.4.1", platform: "ios", store_url } });
+    const { $ } = await open();
+    expect($(".fix-card.is-ready")!.textContent).toContain("Fix ready in 2.4.1");
+    const link = $<HTMLAnchorElement>(".fix-update")!;
+    expect(link.getAttribute("href")).toBe(store_url);
+    expect(link.getAttribute("rel")).toContain("noopener");
+  });
+
+  it("no button without a store page, or with an unsafe one", async () => {
+    shipped({ fix: { state: "ready", version: "2.4.1", platform: "ios", store_url: "javascript:alert(1)" } });
+    const { $ } = await open();
+    expect($(".fix-card")).not.toBeNull();
+    expect($(".fix-update")).toBeNull();
+  });
+
+  it("available: says so, and the reporter can still reply", async () => {
+    shipped({ relation: "submitted", fix: { state: "available", version: null, platform: "web", store_url: null } });
+    const { $ } = await open();
+    expect($(".fix-card.is-available")!.textContent).toContain("Available to you");
+    expect($<HTMLFormElement>(".composer")!.hidden).toBe(false);
+  });
+
+  it("voted requests say so and have no reply box", async () => {
+    shipped({ type: "feature", relation: "voted", fix: null });
+    const { $ } = await open();
+    expect($(".thread-card")!.textContent).toContain("You voted");
+    expect($(".fix-card")).toBeNull();
+    expect($<HTMLFormElement>(".composer")!.hidden).toBe(true);
+  });
+
+  it("the list labels voted requests and fixes", async () => {
+    shipped({ relation: "voted", has_unread: false, fix: { state: "ready", version: "2.4.1", platform: "ios", store_url: null } });
+    const { w, $ } = await mounted();
+    w.openHome("requests");
+    await vi.waitFor(() => expect($(".row-meta")).not.toBeNull());
+    expect($(".row-meta")!.textContent).toMatch(/You voted.*Fix ready in 2\.4\.1/);
+  });
+});

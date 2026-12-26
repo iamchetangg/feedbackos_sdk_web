@@ -39,6 +39,6 @@ export {
   type BoardSort,
   type BoardControllerOptions,
 } from "./controllers/board";
-export type { ReplyReceivedEvent, StatusChangedEvent } from "./core/realtime";
+export type { FixAvailableEvent, ReplyReceivedEvent, StatusChangedEvent } from "./core/realtime";
 export type { KeyValueStore } from "./core/storage";
 export type * from "./core/types";

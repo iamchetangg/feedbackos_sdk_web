@@ -373,6 +373,18 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--f
 .msg-meta { font-size: 11px; color: var(--fos-muted); }
 .event { align-self: center; padding: 3px 10px; border-radius: 999px; font-size: 11px; color: var(--fos-muted); background: var(--fos-surface); }
 .composer { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; border-top: 1px solid var(--fos-border); }
+.composer[hidden] { display: none; }
+.thread-scroll:focus { outline: none; }
+.fix-card { display: flex; align-items: center; gap: 12px; margin-top: 4px; padding: 10px 12px; border-radius: 10px; font-size: 13px; }
+.fix-card.is-ready { background: var(--fos-warning-bg); }
+.fix-card.is-available { background: var(--fos-success-bg); }
+.fix-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; color: var(--fos-text); }
+.fix-title { color: var(--fos-title); }
+.fix-update {
+  flex: none; padding: 8px 14px; border-radius: 8px; background: var(--fos-primary); color: var(--fos-on-primary);
+  font: 600 13px/1 var(--fos-font); text-decoration: none;
+}
+.fix-update:focus-visible { outline: 2px solid var(--fos-primary); outline-offset: 2px; }
 .composer .alert[hidden] { display: none; }
 .composer-row { display: flex; align-items: flex-end; gap: 8px; }
 .composer textarea { min-height: 40px; max-height: 120px; resize: none; padding: 9px 12px; overflow-y: auto; }

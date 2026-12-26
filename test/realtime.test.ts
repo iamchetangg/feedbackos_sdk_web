@@ -75,6 +75,17 @@ describe("parseFrame", () => {
     ).toEqual({ type: "statusChanged", itemId: "i", fromStatus: "open", toStatus: "shipped", createdAt: "t" });
   });
 
+  it("parses the fix on a status change, and fix_available", () => {
+    const shipped = { type: "item.status_changed", item_id: "i", from_status: "open", to_status: "shipped", created_at: "t" };
+    expect(parseFrame(JSON.stringify({ ...shipped, fix: { state: "ready", version: "2.4.1" } }))).toMatchObject({
+      fix: { state: "ready", version: "2.4.1" },
+    });
+    expect(parseFrame(JSON.stringify({ ...shipped, fix: { state: "later" } }))).not.toHaveProperty("fix");
+    expect(parseFrame(JSON.stringify({ type: "item.fix_available", item_id: "i", version: null, created_at: "t" }))).toEqual({
+      type: "fixAvailable", itemId: "i", version: null, createdAt: "t",
+    });
+  });
+
   it("ignores control frames, unknown types and junk", () => {
     for (const f of ['{"type":"hello"}', "pong", '{"type":"future","item_id":"i"}', "{bad", 42, '{"type":"reply.created","item_id":"i"}']) {
       expect(parseFrame(f)).toBeNull();

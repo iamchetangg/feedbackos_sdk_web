@@ -55,6 +55,22 @@ export function parseBrowser(ua: string): string {
   return "Browser";
 }
 
+/** Header values must be printable ASCII or `fetch` throws. */
+function headerValue(value: string | undefined): string | undefined {
+  return clip((value ?? "").replace(/[^\x20-\x7e]/g, ""), 32);
+}
+
+/** Tells the server which version of the app is running now, so it knows when a fix has arrived. */
+export function appVersionHeaders(opts: DeviceInfoOptions = {}): Record<string, string> {
+  const version = headerValue(opts.appVersion);
+  const build = headerValue(opts.build);
+  return {
+    "X-FeedbackOS-Platform": PLATFORM,
+    ...(version ? { "X-FeedbackOS-App-Version": version } : {}),
+    ...(build ? { "X-FeedbackOS-App-Build": build } : {}),
+  };
+}
+
 export function collectDeviceInfo(opts: DeviceInfoOptions = {}, nav?: NavigatorLike): DeviceInfo {
   const n: NavigatorLike = nav ?? (typeof navigator !== "undefined" ? (navigator as NavigatorLike) : {});
   const ua = n.userAgent ?? "";

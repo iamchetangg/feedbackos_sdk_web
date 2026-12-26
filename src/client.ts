@@ -1,4 +1,4 @@
-import { collectDeviceInfo, PLATFORM } from "./core/device";
+import { appVersionHeaders, collectDeviceInfo, PLATFORM } from "./core/device";
 import { Emitter } from "./core/emitter";
 import { FeedbackOSError, NotFoundError, ValidationError } from "./core/errors";
 import { HttpClient } from "./core/http";
@@ -8,6 +8,7 @@ import { SessionManager } from "./core/session";
 import {
   RealtimeClient,
   streamUrl,
+  type FixAvailableEvent,
   type ReplyReceivedEvent,
   type StatusChangedEvent,
   type WebSocketFactory,
@@ -52,7 +53,7 @@ export interface ClientOptions {
   publishableKey: string;
   /** API origin. Defaults to `https://api.feedbackos.dev`. */
   apiUrl?: string;
-  /** Your app's version, shown with each report. Defaults to `"web"`. */
+  /** Your app's version, shown with each report and sent with every request. Defaults to `"web"`. */
   appVersion?: string;
   /** Your app's build number or commit. */
   build?: string;
@@ -118,8 +119,10 @@ export interface ClientEvents extends Record<string, unknown> {
   threadOpened: { itemId: string };
   /** Live: your team replied to one of this user's requests. */
   reply: ReplyReceivedEvent;
-  /** Live: the status of one of this user's requests changed. */
+  /** Live: the status of one of this user's requests changed, or a request they voted for shipped. */
   statusChanged: StatusChangedEvent;
+  /** Live: the version of your app this user runs now has a fix they were waiting for. */
+  fixAvailable: FixAvailableEvent;
   /** The number of this user's threads with unread replies changed. */
   unreadCount: { count: number };
   /** The live connection opened or closed. */
@@ -163,6 +166,7 @@ export class FeedbackOSClient {
       apiUrl: options.apiUrl,
       timeoutMs: options.timeoutMs,
       getDeviceId: () => this.identity.getDeviceId(),
+      appHeaders: appVersionHeaders({ appVersion: options.appVersion, build: options.build }),
       fetch: options.fetch,
     });
     this.session = new SessionManager({
@@ -257,9 +261,12 @@ export class FeedbackOSClient {
         if (e.type === "reply") {
           const { type: _t, ...payload } = e;
           this.events.emit("reply", payload);
-        } else {
+        } else if (e.type === "statusChanged") {
           const { type: _t, ...payload } = e;
           this.events.emit("statusChanged", payload);
+        } else {
+          const { type: _t, ...payload } = e;
+          this.events.emit("fixAvailable", payload);
         }
         this.scheduleUnreadRefresh();
       },
@@ -560,6 +567,7 @@ export class FeedbackOSClient {
     return this.setUnread((await this.http.get<{ count: number }>("/me/unread")).count);
   }
 
+  /** This user's requests, plus requests they voted for that shipped (`relation: "voted"`). */
   async getMyItems(): Promise<MyItem[]> {
     return (await this.http.get<{ data: MyItem[] }>("/me/items")).data;
   }

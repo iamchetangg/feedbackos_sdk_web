@@ -13,12 +13,30 @@ export interface StatusChangedEvent {
   itemId: string;
   fromStatus: string | null;
   toStatus: string;
+  /** Shipped with a known version: whether this person's app has it yet. */
+  fix?: { state: "ready" | "available"; version: string | null };
+  createdAt: string;
+}
+
+/** The app version this person runs now has a fix they were waiting for. */
+export interface FixAvailableEvent {
+  itemId: string;
+  /** Null on the web. */
+  version: string | null;
   createdAt: string;
 }
 
 export type RealtimeEvent =
   | ({ type: "reply" } & ReplyReceivedEvent)
-  | ({ type: "statusChanged" } & StatusChangedEvent);
+  | ({ type: "statusChanged" } & StatusChangedEvent)
+  | ({ type: "fixAvailable" } & FixAvailableEvent);
+
+function parseFix(raw: unknown): StatusChangedEvent["fix"] {
+  if (!raw || typeof raw !== "object") return undefined;
+  const { state, version } = raw as Record<string, unknown>;
+  if (state !== "ready" && state !== "available") return undefined;
+  return { state, version: typeof version === "string" ? version : null };
+}
 
 /** Parses one text frame. Returns null for `hello`/`pong`, unknown types and bad JSON. Never throws. */
 export function parseFrame(frame: unknown): RealtimeEvent | null {
@@ -50,13 +68,18 @@ export function parseFrame(frame: unknown): RealtimeEvent | null {
   }
   if (d.type === "item.status_changed") {
     if (typeof d.to_status !== "string") return null;
+    const fix = parseFix(d.fix);
     return {
       type: "statusChanged",
       itemId,
       fromStatus: typeof d.from_status === "string" ? d.from_status : null,
       toStatus: d.to_status,
+      ...(fix ? { fix } : {}),
       createdAt,
     };
+  }
+  if (d.type === "item.fix_available") {
+    return { type: "fixAvailable", itemId, version: typeof d.version === "string" ? d.version : null, createdAt };
   }
   return null;
 }
