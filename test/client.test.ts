@@ -91,6 +91,35 @@ describe("FeedbackOSClient", () => {
     expect(client.pendingCount()).toBe(0);
   });
 
+  it("sends the running app version with every keyed request, never with the config", async () => {
+    const calls: Array<{ path: string; headers: Record<string, string> }> = [];
+    const f = vi.fn(async (input: string, init: RequestInit = {}) => {
+      calls.push({ path: new URL(input).pathname, headers: init.headers as Record<string, string> });
+      return json(200, { count: 0, data: [], session_token: "t", expires_at: new Date(Date.now() + 1.7e6).toISOString() });
+    });
+    const c = new FeedbackOSClient({
+      publishableKey: KEY,
+      fetch: f as unknown as typeof fetch,
+      storage: new MemoryStore(),
+      appVersion: "2.4.1 – beta ✨",
+      build: "87",
+    });
+    await c.getUnreadCount();
+    await c.getMyItems();
+    await c.getConfig();
+    const keyed = calls.filter((x) => !x.path.includes("/config/"));
+    expect(keyed.map((x) => x.path)).toContain("/v1/sdk/me/items");
+    for (const { headers } of keyed) {
+      expect(headers).toMatchObject({
+        "X-FeedbackOS-Platform": "web",
+        "X-FeedbackOS-App-Version": "2.4.1 beta", // header-safe
+        "X-FeedbackOS-App-Build": "87",
+      });
+    }
+    const config = calls.find((x) => x.path.includes("/config/"))!;
+    expect(Object.keys(config.headers).join()).not.toMatch(/X-FeedbackOS/);
+  });
+
   it("uploads screenshots and attaches their ids", async () => {
     let sent: Record<string, unknown> = {};
     const { client, f } = newClient({

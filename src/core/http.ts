@@ -10,6 +10,8 @@ export interface HttpClientOptions {
   timeoutMs?: number;
   /** Returns the persistent device id sent as `X-FeedbackOS-Device`. */
   getDeviceId: () => string;
+  /** Sent on every request that carries the key (the app version headers). */
+  appHeaders?: Record<string, string>;
   fetch?: typeof fetch;
 }
 
@@ -45,6 +47,7 @@ export class HttpClient {
   private readonly timeoutMs: number;
   private readonly getDeviceId: () => string;
   private readonly fetchImpl: typeof fetch;
+  private readonly appHeaders: Record<string, string>;
   private auth: AuthProvider;
 
   constructor(opts: HttpClientOptions) {
@@ -53,6 +56,7 @@ export class HttpClient {
     assertSecureApiUrl(this.apiUrl);
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.getDeviceId = opts.getDeviceId;
+    this.appHeaders = opts.appHeaders ?? {};
     // Bind so a bare `fetch` reference keeps its `this` (required by browsers).
     this.fetchImpl = opts.fetch ?? ((input, init) => globalThis.fetch(input, init));
     // Until a session manager is attached, authenticate with the device id (legacy).
@@ -89,7 +93,7 @@ export class HttpClient {
     const attempt = async () => {
       const headers: Record<string, string> = { Accept: "application/json" };
       if (opts.body !== undefined) headers["Content-Type"] = "application/json";
-      if (!opts.anonymous) headers["X-FeedbackOS-Key"] = this.key;
+      if (!opts.anonymous) Object.assign(headers, { "X-FeedbackOS-Key": this.key }, this.appHeaders);
       if (authed) Object.assign(headers, await this.auth.headers());
       Object.assign(headers, opts.headers);
       return this.send(url.toString(), {

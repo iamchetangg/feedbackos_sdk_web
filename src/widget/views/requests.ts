@@ -8,13 +8,14 @@ import type { ViewContext } from "./types";
 function metaLine(item: MyItem): HTMLElement {
   const meta = el("span", { class: "row-meta" });
   if (item.has_unread) {
-    meta.append(text("span", "", "unread-dot"), text("span", "New reply", "unread-label"), ` · ${timeAgo(item.last_activity_at)}`);
+    meta.append(text("span", "", "unread-dot"), text("span", item.fix || item.relation === "voted" ? "New update" : "New reply", "unread-label"), ` · ${timeAgo(item.last_activity_at)}`);
     return meta;
   }
-  meta.textContent = `Sent ${timeAgo(item.created_at)}`;
+  meta.textContent = `${item.relation === "voted" ? "You voted · Requested" : "Sent"} ${timeAgo(item.created_at)}`;
   const created = Date.parse(item.created_at);
   const active = Date.parse(item.last_activity_at);
-  if (active - created > 60_000) meta.textContent += ` · Active ${timeAgo(item.last_activity_at)}`;
+  if (item.fix) meta.textContent += ` · ${item.fix.state === "ready" ? `Fix ready${item.fix.version ? ` in ${item.fix.version}` : ""}` : "Available to you"}`;
+  else if (active - created > 60_000) meta.textContent += ` · Active ${timeAgo(item.last_activity_at)}`;
   return meta;
 }
 

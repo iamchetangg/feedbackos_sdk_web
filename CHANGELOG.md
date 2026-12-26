@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-26
+
+Requires a FeedbackOS API that accepts the `X-FeedbackOS-App-Version`, `X-FeedbackOS-App-Build` and `X-FeedbackOS-Platform` headers.
+
+### Added
+- **Voters hear when a request ships.** Requests the user voted for appear in My requests once they ship, with an unread badge. They are marked *You voted*, show the status history, and have no reply box. `MyItem.relation` is `"submitted"` or `"voted"`.
+- **Fix ready / Available to you.** When your team says which version has a fix, the conversation shows whether this user has it yet: "Fix ready in 2.4.1" with an **Update** button, or "Available to you". On the web a fix is available as soon as it is deployed. Headless: `MyItem.fix` (`FixInfo {state, version, platform, store_url}`), `null` when no version was given.
+- `fixAvailable` event (`{ itemId, version, createdAt }`): the version this user runs now has a fix they were waiting for. `statusChanged` events carry an optional `fix`.
+
+### Changed
+- `appVersion` and `build` are sent with every request, not only with reports, so the server knows which version the user is on.
+- Unread requests that shipped are labelled "New update" instead of "New reply".
+
 ## [0.4.0] - 2026-12-11
 
 ### Added
@@ -90,7 +103,8 @@ Not published on its own; these changes first shipped in 0.3.0.
   - Accessible dialog with keyboard support, and a bottom sheet on mobile.
 - Script-tag build (`dist/feedbackos.iife.js`) that initialises from `data-*` attributes, plus ESM and CJS builds with type definitions.
 
-[Unreleased]: https://github.com/iamchetangg/feedbackos_sdk_web/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/iamchetangg/feedbackos_sdk_web/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/iamchetangg/feedbackos_sdk_web/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/iamchetangg/feedbackos_sdk_web/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/iamchetangg/feedbackos_sdk_web/compare/v0.1.0...v0.3.0
 [0.1.0]: https://github.com/iamchetangg/feedbackos_sdk_web/releases/tag/v0.1.0

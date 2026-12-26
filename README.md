@@ -55,7 +55,7 @@ npm install feedbackos-web
 
 ```html
 <script
-  src="https://unpkg.com/feedbackos-web@0.4.0/dist/feedbackos.iife.js"
+  src="https://unpkg.com/feedbackos-web@0.5.0/dist/feedbackos.iife.js"
   data-key="fos_pk_your_key"
   defer
 ></script>
@@ -177,8 +177,8 @@ FeedbackOS.on("reply", ({ itemId }) => FeedbackOS.openThread(itemId));
 
 - **Board**: public requests sorted by Top or New, with voting and "Load more". Requests the user sent are tagged *Yours*.
 - **Roadmap**: Planned, In progress and Shipped.
-- **My requests**: everything this user sent, newest activity first. Requests with unread replies are highlighted, and the tab shows an unread badge.
-- **Conversation**: the request, its progress (Open → Planned → In progress → Shipped), status changes and the chat with your team. Users reply from a composer at the bottom (Enter sends, Shift+Enter adds a line). New replies show up live; if the live connection is down, the open conversation is re-checked every 4 s (`widget.threadPollingMs`) while the tab is visible.
+- **My requests**: everything this user sent, plus requests they voted for that have shipped (tagged *You voted*, read-only), newest activity first. Requests with unread replies are highlighted, and the tab shows an unread badge.
+- **Conversation**: the request, its progress (Open → Planned → In progress → Shipped), status changes and the chat with your team. Users reply from a composer at the bottom (Enter sends, Shift+Enter adds a line). When a request ships in a known version, it also says whether this user has it: "Fix ready in 2.4.1" or "Available to you". New replies show up live; if the live connection is down, the open conversation is re-checked every 4 s (`widget.threadPollingMs`) while the tab is visible.
 
 Board and Roadmap appear only when they are turned on for the app in FeedbackOS. When neither is on, the screen shows My requests without a tab bar. When there are unread replies, it opens on My requests.
 
@@ -311,6 +311,8 @@ const { planned, in_progress, shipped } = await FeedbackOS.getRoadmap();
 const unread = await FeedbackOS.getUnreadCount();
 const mine = await FeedbackOS.getMyItems();
 const thread = await FeedbackOS.getThread(itemId);   // replies and status changes
+// mine[0].relation: "submitted" | "voted" (voted requests are read-only)
+// mine[0].fix: { state: "ready" | "available", version, platform, store_url } | null
 await FeedbackOS.sendReply(itemId, "Thanks, that fixed it!");
 await FeedbackOS.markThreadRead(itemId);
 ```
@@ -324,9 +326,14 @@ FeedbackOS.on("reply", ({ itemId, authorName, preview }) => {
   showToast(`${authorName ?? "The team"} replied: ${preview}`, () => openThread(itemId));
 });
 
-FeedbackOS.on("statusChanged", ({ itemId, toStatus }) => {
+// Also fires when a request this user voted for ships.
+FeedbackOS.on("statusChanged", ({ itemId, toStatus, fix }) => {
   console.log(itemId, "is now", toStatus); // "planned" | "in_progress" | "shipped" | …
+  // fix?.state === "ready": it's in fix.version, which this user doesn't have yet.
 });
+
+// The version this user runs now has a fix they were waiting for.
+FeedbackOS.on("fixAvailable", ({ itemId, version }) => {});
 
 // Keep a badge up to date. Fired on connect, after events, and after markThreadRead().
 FeedbackOS.on("unreadCount", ({ count }) => setBadge(count));
@@ -351,7 +358,7 @@ FeedbackOS.on("failed", ({ error }) => console.warn("queued report rejected", er
 FeedbackOS.on("open", ({ view, tab }) => {}); // view: "form" | "home" | "thread"
 FeedbackOS.on("close", () => {});
 FeedbackOS.on("threadOpened", ({ itemId }) => {}); // the widget showed a conversation
-// Live notifications: "reply", "statusChanged", "unreadCount", "connection"
+// Live notifications: "reply", "statusChanged", "fixAvailable", "unreadCount", "connection"
 off(); // unsubscribe
 ```
 
@@ -362,7 +369,7 @@ off(); // unsubscribe
 | Option | Default | |
 |---|---|---|
 | `publishableKey` | required | `fos_pk_…` |
-| `appVersion` | `"web"` | Your app version, shown with each report |
+| `appVersion` | `"web"` | Your app version, shown with each report and sent with every request |
 | `build` | none | Build number or commit |
 | `apiUrl` | `https://api.feedbackos.dev` | API origin. Must be `https://` (plain `http://` only for localhost) |
 | `timeoutMs` | `15000` | Request timeout |

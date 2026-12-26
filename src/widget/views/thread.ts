@@ -1,5 +1,5 @@
 import type { ThreadsController, ThreadsState } from "../../controllers/threads";
-import type { Thread, ThreadEvent, ThreadReply } from "../../core/types";
+import type { FixInfo, Thread, ThreadEvent, ThreadReply } from "../../core/types";
 import { ICONS, el, friendlyError, messageTime, shortDate, statusChip, statusLabel, text } from "../dom";
 import { placeholder } from "./board";
 import type { View, ViewContext } from "./types";
@@ -30,12 +30,40 @@ function stepper(status: string): HTMLElement | null {
   return ol;
 }
 
+/** "Fix ready in 2.4.1" with an Update button, or "Available to you". */
+function fixCard(fix: FixInfo): HTMLElement {
+  const ready = fix.state === "ready";
+  const box = el("div", { class: `fix-card is-${fix.state}` });
+  const body = el("div", { class: "fix-body" });
+  if (ready) {
+    body.append(
+      text("strong", fix.version ? `Fix ready in ${fix.version}` : "Fix ready", "fix-title"),
+      text("span", "Update the app to get it."),
+    );
+  } else {
+    body.append(
+      text("strong", "Available to you", "fix-title"),
+      text(
+        "span",
+        fix.version ? `Fixed in ${fix.version}, which you have.` : "It's live. Reload the page if you don't see it yet.",
+      ),
+    );
+  }
+  box.append(body);
+  if (ready && fix.store_url?.startsWith("https://")) {
+    const a = el("a", { class: "fix-update", href: fix.store_url, target: "_blank", rel: "noopener noreferrer" });
+    a.textContent = "Update";
+    box.append(a);
+  }
+  return box;
+}
+
 /** One request and its conversation with the team. The Flutter SDK's `ThreadDetailView`. */
 export class ThreadView implements View {
   readonly title = "Your request";
   readonly tall = true;
   readonly element = el("div", { class: "view thread" });
-  private readonly scroller = el("div", { class: "thread-scroll" });
+  private readonly scroller = el("div", { class: "thread-scroll", tabindex: "-1" });
   private readonly alert = el("div", { class: "alert", role: "alert" });
   private readonly input: HTMLTextAreaElement;
   private readonly sendBtn: HTMLButtonElement;
@@ -98,7 +126,7 @@ export class ThreadView implements View {
   }
 
   focusFirst(): void {
-    this.input.focus();
+    (this.composer.hidden ? this.scroller : this.input).focus();
   }
 
   resume(): void {
@@ -137,12 +165,19 @@ export class ThreadView implements View {
     card.append(top);
     if (thread.description) card.append(text("p", thread.description, "thread-desc"));
     card.append(
-      text("p", `${thread.type === "bug" ? "Bug report" : "Feature request"} · Sent ${shortDate(thread.created_at)}`, "muted small"),
+      text(
+        "p",
+        thread.relation === "voted"
+          ? `Feature request · You voted · Requested ${shortDate(thread.created_at)}`
+          : `${thread.type === "bug" ? "Bug report" : "Feature request"} · Sent ${shortDate(thread.created_at)}`,
+        "muted small",
+      ),
     );
+    if (thread.fix) card.append(fixCard(thread.fix));
     const steps = stepper(thread.status);
     if (steps) card.append(steps);
 
-    const log = el("div", { class: "messages", role: "log", "aria-live": "polite", "aria-label": "Conversation" });
+    const log = el("div", { class: "messages", role: "log", "aria-live": "polite", "aria-label": thread.relation === "voted" ? "Updates" : "Conversation" });
     const entries = timeline(thread);
     if (!entries.length) {
       log.append(text("p", "No replies yet. The team will answer here.", "muted small center"));
@@ -171,6 +206,9 @@ export class ThreadView implements View {
 
   private syncComposer(s: ThreadsState): void {
     const ready = s.threadId === this.itemId && s.thread !== null;
+    // Someone else's request that they voted for: there is no conversation to reply to.
+    const known = (s.threadId === this.itemId ? s.thread : null) ?? s.items.find((i) => i.id === this.itemId);
+    this.composer.hidden = known?.relation === "voted";
     this.input.readOnly = s.isSendingReply;
     this.composer.setAttribute("aria-busy", String(s.isSendingReply));
     this.sendBtn.disabled = !ready || s.isSendingReply || this.input.value.trim().length === 0;

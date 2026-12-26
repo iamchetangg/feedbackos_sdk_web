@@ -69,6 +69,7 @@ export class ThreadsController extends Store<ThreadsState> {
     this.off.push(
       client.events.on("reply", onLive),
       client.events.on("statusChanged", onLive),
+      client.events.on("fixAvailable", onLive),
       client.events.on("unreadCount", ({ count }) => this.set({ unreadCount: count })),
       // A new request (sent now or from the offline queue) belongs in the list.
       client.events.on("submitted", () => {

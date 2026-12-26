@@ -104,12 +104,27 @@ export interface VoteResult {
   has_voted: boolean;
 }
 
+/** Whether the app this person is running has a shipped fix. */
+export interface FixInfo {
+  /** `ready`: it is in a newer version than theirs. `available`: they have it. */
+  state: "ready" | "available";
+  /** The version with the fix. Null on the web, where a deploy reaches everyone. */
+  version: string | null;
+  platform: "ios" | "android" | "web";
+  /** App Store or Google Play page, when the team set one. */
+  store_url: string | null;
+}
+
 export interface MyItem {
   id: string;
   type: FeedbackType;
   title: string;
   status: ItemStatus;
   has_unread: boolean;
+  /** `voted`: someone else's public request this person voted for; read-only. Absent on older servers. */
+  relation?: "submitted" | "voted";
+  /** Set on shipped items when the team said which version has it. */
+  fix?: FixInfo | null;
   last_activity_at: string;
   created_at: string;
 }

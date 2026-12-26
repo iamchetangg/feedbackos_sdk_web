@@ -209,6 +209,17 @@ describe("ThreadsController", () => {
     t.dispose();
   });
 
+  it("refreshes the open thread when a fix becomes available", async () => {
+    const client = makeClient();
+    const threads = client.createThreadsController();
+    await threads.openThread(A);
+    threads.watch(A);
+    const getThread = vi.spyOn(client, "getThread");
+    client.events.emit("fixAvailable", { itemId: A, version: "2.4.1", createdAt: "" });
+    await vi.waitFor(() => expect(getThread).toHaveBeenCalledWith(A));
+    threads.dispose();
+  });
+
   it("refreshes the list when a new request is submitted", async () => {
     const client = makeClient();
     const t = client.createThreadsController();
